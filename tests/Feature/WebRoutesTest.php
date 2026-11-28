@@ -1,54 +1,38 @@
 <?php
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\Device;
+use App\Models\User;
 use Illuminate\Support\Facades\Http;
 
-uses(RefreshDatabase::class);
+it('redirects root to dashboard and renders zero-device empty states cleanly', function (): void {
+    $user = User::factory()->create();
 
-beforeEach(function () {
+    $this->get('/')->assertRedirect('/dashboard');
+
+    $this->actingAs($user)->get('/dashboard')
+        ->assertOk()
+        ->assertSee('No devices configured');
+
+    $this->actingAs($user)->get('/history')
+        ->assertOk()
+        ->assertSee('No devices available');
+
+    $this->actingAs($user)->get('/devices')
+        ->assertOk()
+        ->assertSee('No devices found');
+});
+
+it('renders all 5 operator pages for an authenticated user with devices', function (): void {
     Http::fake([
-        'api.thingspeak.com/*' => Http::response([
-            'feeds' => [
-                [
-                    'created_at' => '2025-01-01T10:00:00Z',
-                    'field1' => '28.5',
-                    'field2' => '65.0',
-                    'field3' => '120.0',
-                ],
-            ],
-        ], 200),
+        'https://api.thingspeak.com/*' => Http::response(['feeds' => []], 200),
     ]);
-});
 
-it('home page returns 200 and contains expected content', function () {
-    $this->get('/home')->assertOk()->assertSee('EnvMonitor');
-});
+    $user = User::factory()->create();
+    Device::factory()->create(['name' => 'Living Room', 'last_synced_at' => now()]);
 
-it('temperature page returns 200', function () {
-    $this->get('/suhu')->assertOk()->assertSee('Temperature');
-});
-
-it('humidity page returns 200', function () {
-    $this->get('/humidity')->assertOk()->assertSee('Humidity');
-});
-
-it('air quality page returns 200', function () {
-    $this->get('/air-quality')->assertOk()->assertSee('Air Quality');
-});
-
-it('settings page returns 200', function () {
-    $this->get('/settings')->assertOk()->assertSee('Sensor Configuration');
-});
-
-it('root redirects to home', function () {
-    $this->get('/')->assertRedirect('/home');
-});
-
-it('settings POST saves and redirects', function () {
-    $this->post('/settings', [
-        'temperature_enabled' => '1',
-        'humidity_enabled'    => '1',
-        'air_quality_enabled' => '1',
-        'refresh_delay'       => '30',
-    ])->assertRedirect('/settings');
+    $this->actingAs($user)->get('/dashboard')->assertOk()->assertSee('Living Room');
+    $this->actingAs($user)->get('/history')->assertOk()->assertSee('Hourly Averages');
+    $this->actingAs($user)->get('/alerts')->assertOk()->assertSee('Alert Rules');
+    $this->actingAs($user)->get('/devices')->assertOk()->assertSee('Device Summary');
+    $this->actingAs($user)->get('/settings')->assertOk()->assertSee('Location Name');
 });
