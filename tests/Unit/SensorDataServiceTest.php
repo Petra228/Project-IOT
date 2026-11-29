@@ -62,6 +62,36 @@ it('falls back safely with apiError true when ThingSpeak fails', function (): vo
     expect($result)->toBe(['synced' => 0, 'apiError' => true]);
 });
 
+it('builds all four dashboard chart windows with nulls for missing intervals', function (): void {
+    $device = Device::factory()->create();
+
+    TelemetryReading::factory()->create([
+        'device_id' => $device->id,
+        'recorded_at' => now()->subMinutes(2),
+        'temperature' => 25.0,
+        'humidity' => 55.0,
+        'gas_mv' => 500.0,
+        'gas_index' => null,
+    ]);
+
+    $charts = app(SensorDataService::class)->buildDashboardCharts($device, [
+        'date_format' => 'DMY',
+        'timezone' => 'Asia/Jakarta',
+        'temperature_unit' => 'c',
+    ], 'mv');
+
+    expect(array_keys($charts))->toBe(['weekly', 'monthly', 'daily', 'hourly'])
+        ->and($charts['weekly']['totalIntervals'])->toBe(28)
+        ->and($charts['monthly']['totalIntervals'])->toBe(30)
+        ->and($charts['daily']['totalIntervals'])->toBe(24)
+        ->and($charts['hourly']['totalIntervals'])->toBe(60)
+        ->and(count($charts['hourly']['isoTimestamps']))->toBe(60)
+        ->and($charts['hourly']['hasData'])->toBeTrue();
+
+    $emptyValues = collect($charts['hourly']['temperatures'])->filter(fn ($value): bool => $value === null);
+    expect($emptyValues->isNotEmpty())->toBeTrue();
+});
+
 it('calibrates clean-air baseline using median of post-warmup readings in last 15 minutes', function (): void {
     $device = Device::factory()->uncalibrated()->create([
         'last_seen_at' => now()->subSeconds(15),

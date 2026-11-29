@@ -28,7 +28,7 @@ class SettingsController extends Controller
             'prefs' => $prefs,
             'lastBackupLabel' => UnitConverter::formatDate($appSetting->last_backup_at, $prefs['date_format'], $prefs['timezone']) ?? 'Never',
             'hasBackup' => $latestBackupPath !== null,
-            'retentionDays' => (int) config('aeromonitor.retention_days', 90),
+            'retentionDays' => (int) config('aeromonitor.retention_days', 0),
             'backupRetention' => (int) config('aeromonitor.backup_retention_count', 7),
             'supportDocsUrl' => (string) config('aeromonitor.support.docs_url'),
             'supportEmail' => (string) config('aeromonitor.support.email'),

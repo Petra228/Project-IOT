@@ -1,4 +1,5 @@
 import { createTrendChart, updateTrendChart } from '../charts/trend-chart';
+import { createIntervalChart, updateIntervalChart } from '../charts/dashboard-charts';
 
 function plainSeries(series) {
     if (!series) {
@@ -15,6 +16,7 @@ function plainSeries(series) {
 
 export default function dashboardPage(config) {
     let chartInstance = null;
+    const intervalCharts = {};
     let activeController = null;
     let requestSeq = 0;
 
@@ -50,6 +52,8 @@ export default function dashboardPage(config) {
                 chartInstance.destroy();
                 chartInstance = null;
             }
+            Object.values(intervalCharts).forEach((chart) => chart.destroy());
+            Object.keys(intervalCharts).forEach((key) => delete intervalCharts[key]);
         },
         hasSeriesData() {
             if (!this.overview || !this.overview.series) {
@@ -74,6 +78,29 @@ export default function dashboardPage(config) {
                 chartInstance.destroy();
             }
             chartInstance = createTrendChart(canvas, series, this.tempUnit);
+            this.renderIntervalCharts();
+        },
+        renderIntervalCharts() {
+            if (!this.overview?.charts) {
+                return;
+            }
+
+            Object.entries(this.overview.charts).forEach(([key, chartData]) => {
+                const canvas = this.$refs[`${key}Chart`];
+                if (!canvas) {
+                    return;
+                }
+
+                if (intervalCharts[key] && intervalCharts[key].canvas === canvas) {
+                    updateIntervalChart(intervalCharts[key], chartData, this.tempUnit);
+                    return;
+                }
+
+                if (intervalCharts[key]) {
+                    intervalCharts[key].destroy();
+                }
+                intervalCharts[key] = createIntervalChart(canvas, chartData, this.tempUnit);
+            });
         },
         async setRange(nextRange) {
             if (this.range === nextRange) {

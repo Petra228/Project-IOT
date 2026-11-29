@@ -18,7 +18,8 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'retention_days' => (int) env('AEROMONITOR_RETENTION_DAYS', 90),
+    // 0 means retain historical telemetry for as long as the ThingSpeak channel remains available.
+    'retention_days' => (int) env('AEROMONITOR_RETENTION_DAYS', 0),
 
     'backup_retention_count' => 7,
 
@@ -51,8 +52,6 @@ return [
     'calibration_min_readings' => 5,
 
     'calibration_due_days' => 30,
-
-    'history_max_days' => 31,
 
     'history_default_days' => 7,
 

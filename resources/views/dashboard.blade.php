@@ -161,6 +161,31 @@
                     No readings recorded for this time window yet.
                 </div>
             </x-ui.chart-card>
+
+            <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6">
+                @foreach (['weekly' => 'Every 6 hours', 'monthly' => 'Every 1 day', 'daily' => 'Every 1 hour', 'hourly' => 'Every 1 minute'] as $chartKey => $fallbackInterval)
+                    <x-ui.chart-card
+                        :title="$overview['charts'][$chartKey]['title']"
+                        :subtitle="$overview['charts'][$chartKey]['rangeLabel'].' · '.$overview['charts'][$chartKey]['intervalLabel']"
+                    >
+                        <div
+                            x-show="overview?.charts?.{{ $chartKey }}?.hasData"
+                            class="relative h-[240px]"
+                        >
+                            <canvas x-ref="{{ $chartKey }}Chart" aria-label="{{ $overview['charts'][$chartKey]['title'] }}"></canvas>
+                        </div>
+
+                        <div
+                            x-show="!overview?.charts?.{{ $chartKey }}?.hasData"
+                            x-cloak
+                            class="py-12 text-center text-sm text-text-muted"
+                        >
+                            <span x-show="!loading">No readings recorded for this time window yet.</span>
+                            <span x-show="loading">Loading ThingSpeak data...</span>
+                        </div>
+                    </x-ui.chart-card>
+                @endforeach
+            </div>
         @endif
     </div>
 </x-layouts.app>

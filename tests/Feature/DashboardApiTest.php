@@ -94,5 +94,7 @@ it('returns distinct time-windowed series for 1d, 3d, 7d, and 30d ranges', funct
     expect(count($r1d->json('series.labels')))->toBe(1)
         ->and(count($r3d->json('series.labels')))->toBe(2)
         ->and(count($r7d->json('series.labels')))->toBe(3)
-        ->and(count($r30d->json('series.labels')))->toBe(4);
+        ->and(count($r30d->json('series.labels')))->toBe(30)
+        ->and($r30d->json('series.labels.0'))->not->toBeNull()
+        ->and($r30d->json('series.labels.29'))->not->toBeNull();
 });

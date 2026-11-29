@@ -127,7 +127,7 @@
                     title="System &amp; Storage"
                     :items="[
                         ['label' => 'Last Backup', 'value' => $lastBackupLabel],
-                        ['label' => 'Telemetry Retention', 'value' => $retentionDays.' days'],
+                        ['label' => 'Telemetry Retention', 'value' => $retentionDays > 0 ? $retentionDays.' days' : 'Unlimited'],
                         ['label' => 'Backup Retention', 'value' => 'Latest '.$backupRetention.' backups'],
                     ]"
                 >

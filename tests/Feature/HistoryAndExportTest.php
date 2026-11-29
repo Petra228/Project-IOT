@@ -4,6 +4,19 @@ use App\Models\Device;
 use App\Models\TelemetryReading;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use App\Http\Controllers\Api\DeviceHistoryController;
+
+it('allows historical date windows longer than 31 days', function (): void {
+    $timezone = 'Asia/Jakarta';
+    [$from, $to] = DeviceHistoryController::resolveDateWindow(
+        '2020-01-01',
+        '2026-01-31',
+        $timezone
+    );
+
+    expect($from->format('Y-m-d'))->toBe('2020-01-01')
+        ->and($to->format('Y-m-d'))->toBe('2026-01-31');
+});
 
 it('paginates hourly history at 24 rows per page and respects selected metrics', function (): void {
     $user = User::factory()->create(['temperature_unit' => 'c', 'timezone' => 'Asia/Jakarta']);

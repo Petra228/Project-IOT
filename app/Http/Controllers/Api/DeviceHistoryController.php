@@ -41,7 +41,6 @@ class DeviceHistoryController extends Controller
     {
         $today = CarbonImmutable::now($timezone)->startOfDay();
         $defaultDays = (int) config('aeromonitor.history_default_days', 7);
-        $maxDays = (int) config('aeromonitor.history_max_days', 31);
 
         $defaultTo = $today;
         $defaultFrom = $today->subDays(max(0, $defaultDays - 1));
@@ -65,8 +64,11 @@ class DeviceHistoryController extends Controller
                 return [$defaultFrom, $defaultTo];
             }
 
-            if ($from->diffInDays($to) + 1 > $maxDays) {
-                $from = $to->subDays($maxDays - 1);
+            if ($to->greaterThan($today)) {
+                $to = $today;
+            }
+            if ($from->greaterThan($today)) {
+                return [$defaultFrom, $defaultTo];
             }
 
             return [$from, $to];
