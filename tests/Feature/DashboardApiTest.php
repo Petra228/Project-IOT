@@ -96,3 +96,20 @@ it('returns distinct time-windowed series for 1d, 3d, 7d, and 30d ranges', funct
         ->and(count($r7d->json('series.labels')))->toBe(3)
         ->and(count($r30d->json('series.labels')))->toBe(4);
 });
+
+it('shows Sync unavailable badge instead of Offline on dashboard when ThingSpeak fails', function (): void {
+    Http::fake([
+        'https://api.thingspeak.com/*' => Http::response('Upstream Down', 500),
+    ]);
+
+    $user = User::factory()->create();
+    Device::factory()->offline()->create([
+        'thingspeak_channel_id' => '998877',
+        'last_synced_at' => now()->subMinutes(5),
+    ]);
+
+    $this->actingAs($user)
+        ->get('/dashboard')
+        ->assertOk()
+        ->assertSee('Sync unavailable');
+});

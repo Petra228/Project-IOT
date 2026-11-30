@@ -124,7 +124,7 @@
                 </x-ui.card>
 
                 <x-ui.stat-list
-                    title="System &amp; Storage"
+                    title="System & Storage"
                     :items="[
                         ['label' => 'Last Backup', 'value' => $lastBackupLabel],
                         ['label' => 'Telemetry Retention', 'value' => $retentionDays.' days'],

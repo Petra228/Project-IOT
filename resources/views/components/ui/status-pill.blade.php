@@ -1,10 +1,12 @@
 @props([
     'online' => false,
+    'paused' => false,
     'label' => 'No devices',
 ])
 
 @php
     $dotClass = match (true) {
+        $paused === true => 'bg-status-warn',
         $online === true => 'bg-status-ok',
         $label === 'No devices' => 'bg-text-disabled',
         default => 'bg-status-danger',

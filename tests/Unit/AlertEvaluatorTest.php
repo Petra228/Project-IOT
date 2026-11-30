@@ -107,3 +107,23 @@ it('skips null metric values and evaluates device_offline rules', function (): v
 
     expect(Alert::query()->where('alert_rule_id', $offlineRule->id)->first()->status)->toBe('resolved');
 });
+
+it('does not trigger device_offline alerts for paused devices with stale telemetry', function (): void {
+    Notification::fake();
+    User::factory()->create();
+
+    $device = Device::factory()->offline()->paused()->create([
+        'last_evaluated_at' => now()->subMinutes(20),
+    ]);
+
+    AlertRule::factory()->create([
+        'metric' => 'device_offline',
+        'operator' => null,
+        'threshold' => null,
+        'enabled' => true,
+    ]);
+
+    app(AlertEvaluator::class)->evaluateDevice($device);
+
+    expect(Alert::query()->where('device_id', $device->id)->count())->toBe(0);
+});

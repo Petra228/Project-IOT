@@ -22,6 +22,7 @@ class DeviceStatusController extends Controller
             ->get();
 
         $onlineCount = 0;
+        $pausedCount = 0;
         $offlineCount = 0;
         $needsCalibrationCount = 0;
         $messagesPerDay = 0;
@@ -30,14 +31,18 @@ class DeviceStatusController extends Controller
             $isAuthenticated,
             $prefs,
             &$onlineCount,
+            &$pausedCount,
             &$offlineCount,
             &$needsCalibrationCount,
             &$messagesPerDay
         ): array {
+            $paused = $device->isPaused();
             $online = $device->isOnline();
             $calState = $device->calibrationState();
 
-            if ($online) {
+            if ($paused) {
+                $pausedCount++;
+            } elseif ($online) {
                 $onlineCount++;
             } else {
                 $offlineCount++;
@@ -57,6 +62,8 @@ class DeviceStatusController extends Controller
                 'name' => $device->name,
                 'locationLabel' => $device->location_label,
                 'online' => $online,
+                'paused' => $paused,
+                'status' => $device->connectionStatus(),
                 'lastSeenAt' => UnitConverter::formatDate($device->last_seen_at, $prefs['date_format'], $prefs['timezone']),
                 'calibration' => [
                     'state' => $calState,
@@ -91,6 +98,7 @@ class DeviceStatusController extends Controller
             'summary' => [
                 'total' => $devices->count(),
                 'online' => $onlineCount,
+                'paused' => $pausedCount,
                 'offline' => $offlineCount,
                 'needsCalibration' => $needsCalibrationCount,
             ],

@@ -3,6 +3,7 @@ export default function devicesPage(config) {
         devicesById: config.devicesById || {},
         activeSettingsDevice: null,
         restartTarget: { id: null, name: '' },
+        powerTarget: { id: null, name: '', action: 'pause' },
         calibrating: false,
         calibrationFeedback: null,
         openAddDialog() {
@@ -15,7 +16,17 @@ export default function devicesPage(config) {
             }
             this.activeSettingsDevice = { ...device };
             this.calibrationFeedback = null;
+            this.clearWriteOnlyKeys();
             this.$refs.settingsDialog?.showModal();
+            this.$nextTick(() => this.clearWriteOnlyKeys());
+        },
+        clearWriteOnlyKeys() {
+            if (this.$refs.editTsKey) {
+                this.$refs.editTsKey.value = '';
+            }
+            if (this.$refs.editTbKey) {
+                this.$refs.editTbKey.value = '';
+            }
         },
         setIntervalPreset(seconds) {
             if (this.activeSettingsDevice) {
@@ -25,6 +36,10 @@ export default function devicesPage(config) {
         openRestart(deviceId, name) {
             this.restartTarget = { id: deviceId, name };
             this.$refs.restartDialog?.showModal();
+        },
+        openPowerToggle(deviceId, name, action) {
+            this.powerTarget = { id: deviceId, name, action };
+            this.$refs.powerDialog?.showModal();
         },
         openDeleteConfirm() {
             this.$refs.deleteDeviceDialog?.showModal();

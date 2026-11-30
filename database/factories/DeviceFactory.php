@@ -25,6 +25,8 @@ class DeviceFactory extends Factory
             'talkback_app_id' => (string) fake()->numberBetween(10000, 99999),
             'talkback_api_key' => 'TBKEY'.strtoupper(fake()->bothify('????####')),
             'publish_interval' => 60,
+            'is_paused' => false,
+            'paused_at' => null,
             'gas_baseline_mv' => 450.0,
             'calibrated_at' => now()->subDays(5),
             'last_seen_at' => now()->subSeconds(30),
@@ -37,6 +39,14 @@ class DeviceFactory extends Factory
     {
         return $this->state(fn (): array => [
             'last_seen_at' => now()->subMinutes(15),
+        ]);
+    }
+
+    public function paused(): static
+    {
+        return $this->state(fn (): array => [
+            'is_paused' => true,
+            'paused_at' => now()->subMinutes(5),
         ]);
     }
 

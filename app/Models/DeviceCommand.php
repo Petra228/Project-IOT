@@ -46,6 +46,10 @@ class DeviceCommand extends Model
             return 'interval';
         }
 
+        if (in_array($this->command, ['PAUSE', 'RESUME'], true)) {
+            return 'power';
+        }
+
         return 'restart';
     }
 
@@ -60,9 +64,12 @@ class DeviceCommand extends Model
 
     public function humanLabel(): string
     {
-        $base = str_starts_with($this->command, 'INTERVAL_')
-            ? 'Interval '.$this->intervalValue().' s'
-            : 'Restart';
+        $base = match (true) {
+            str_starts_with($this->command, 'INTERVAL_') => 'Interval '.$this->intervalValue().' s',
+            $this->command === 'PAUSE' => 'Pause',
+            $this->command === 'RESUME' => 'Resume',
+            default => 'Restart',
+        };
 
         return match ($this->status) {
             'queued' => $base.' queued '.$this->queued_at?->diffForHumans(),

@@ -65,6 +65,8 @@ Route::middleware('auth')->group(function (): void {
     Route::put('/devices/{device}', [DeviceController::class, 'update'])->name('devices.update');
     Route::post('/devices/{device}/calibrate', [DeviceController::class, 'calibrate'])->name('devices.calibrate');
     Route::post('/devices/{device}/restart', [DeviceCommandController::class, 'restart'])->name('devices.restart');
+    Route::post('/devices/{device}/pause', [DeviceCommandController::class, 'pause'])->name('devices.pause');
+    Route::post('/devices/{device}/resume', [DeviceCommandController::class, 'resume'])->name('devices.resume');
     Route::delete('/devices/{device}', [DeviceController::class, 'destroy'])->name('devices.destroy');
 
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');

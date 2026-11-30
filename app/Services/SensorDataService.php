@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Device;
 use App\Models\TelemetryReading;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
@@ -53,6 +54,7 @@ class SensorDataService
         try {
             $response = Http::timeout($timeout)
                 ->withOptions(TalkBackService::httpOptions())
+                ->retry(2, 300, fn (Throwable $exception): bool => $exception instanceof ConnectionException, false)
                 ->get("{$baseUrl}/channels/{$device->thingspeak_channel_id}/feeds.json", $query);
 
             if (! $response->successful()) {
@@ -127,6 +129,7 @@ class SensorDataService
      *         gas: array{label: string, tone: string}
      *     },
      *     online: bool,
+     *     paused: bool,
      *     lastSeenAt: string|null,
      *     apiError: bool,
      *     series: array{
@@ -160,6 +163,7 @@ class SensorDataService
                 'gas' => UnitConverter::gasStatus($latest?->gas_index, $hasBaseline, $latest?->uptime_seconds),
             ],
             'online' => $device->isOnline(),
+            'paused' => $device->isPaused(),
             'lastSeenAt' => UnitConverter::formatDate($device->last_seen_at, $prefs['date_format'], $prefs['timezone']),
             'apiError' => $apiError,
             'series' => $series,
@@ -352,6 +356,26 @@ class SensorDataService
             'gas_baseline_mv' => $baseline,
             'calibrated_at' => now(),
         ])->save();
+
+        $device->readings()
+            ->whereNull('gas_index')
+            ->whereNotNull('gas_mv')
+            ->select(['id', 'gas_mv', 'uptime_seconds'])
+            ->chunkById(500, function ($chunk) use ($baseline): void {
+                foreach ($chunk as $reading) {
+                    $gasIndex = UnitConverter::computeGasIndex(
+                        (float) $reading->gas_mv,
+                        $baseline,
+                        $reading->uptime_seconds
+                    );
+
+                    if ($gasIndex !== null) {
+                        TelemetryReading::query()
+                            ->where('id', $reading->id)
+                            ->update(['gas_index' => $gasIndex]);
+                    }
+                }
+            });
 
         return [
             'ok' => true,

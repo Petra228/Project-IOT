@@ -137,6 +137,10 @@ class AlertEvaluator
 
     private function evaluateOfflineRule(AlertRule $rule, Device $device): void
     {
+        if ($device->isPaused()) {
+            return;
+        }
+
         $online = $device->isOnline();
 
         $openAlert = Alert::query()

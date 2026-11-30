@@ -5,6 +5,7 @@
 ])
 
 @php
+    $paused = $device->isPaused();
     $online = $device->isOnline();
     $calState = $device->calibrationState();
     $latest = $device->latestReading;
@@ -23,9 +24,13 @@
                 <p class="text-xs text-text-muted">{{ $device->location_label }}</p>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-                <x-ui.badge :tone="$online ? 'ok' : 'danger'">
-                    {{ $online ? 'Online' : 'Offline' }}
-                </x-ui.badge>
+                @if ($paused)
+                    <x-ui.badge tone="warn">Paused</x-ui.badge>
+                @elseif ($online)
+                    <x-ui.badge tone="ok">Online</x-ui.badge>
+                @else
+                    <x-ui.badge tone="danger">Offline</x-ui.badge>
+                @endif
                 @if ($calState === 'uncalibrated')
                     <x-ui.badge tone="neutral">Uncalibrated</x-ui.badge>
                 @elseif ($calState === 'due')
@@ -35,21 +40,17 @@
         </div>
 
         <dl class="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs">
-            <dt class="text-text-muted">Model</dt>
-            <dd class="text-right text-text-secondary">{{ $device->model }}</dd>
-
-            @if ($device->firmware_version)
-                <dt class="text-text-muted">Firmware</dt>
-                <dd class="text-right font-mono text-text-secondary">{{ $device->firmware_version }}</dd>
-            @endif
-
             <dt class="text-text-muted">Interval</dt>
             <dd class="text-right font-mono text-text-secondary tabular-nums">{{ $device->publish_interval }} s</dd>
         </dl>
     </div>
 
     <div class="space-y-3 border-t border-border pt-3">
-        @if ($online && $latest)
+        @if ($paused)
+            <p class="text-xs text-status-warn tabular-nums">
+                Monitoring paused · Last seen {{ $lastSeen ?? 'Never' }}
+            </p>
+        @elseif ($online && $latest)
             <p class="text-xs text-text-secondary tabular-nums">
                 <span class="font-medium text-text-muted">Live:</span>
                 {{ $temp !== null ? "{$temp} {$tempUnit}" : 'N/A' }}
@@ -100,12 +101,47 @@
                         variant="secondary"
                         size="sm"
                         disabled
-                        title="Device is offline and cannot fetch TalkBack commands"
+                        title="{{ $paused ? 'Resume the device before restarting' : 'Device is offline and cannot fetch TalkBack commands' }}"
                     >
                         <x-ui.icon name="rotate-ccw" class="h-4 w-4" />
-                        Restart (Offline)
+                        {{ $paused ? 'Restart (Paused)' : 'Restart (Offline)' }}
                     </x-ui.button>
                 @endif
+
+                <div class="col-span-2">
+                    @if ($paused)
+                        <x-ui.button
+                            variant="outline-accent"
+                            size="sm"
+                            class="w-full"
+                            @click="openPowerToggle({{ $device->id }}, {{ Js::from($device->name) }}, 'resume')"
+                        >
+                            <x-ui.icon name="play" class="h-4 w-4" />
+                            Resume Monitoring
+                        </x-ui.button>
+                    @elseif ($online)
+                        <x-ui.button
+                            variant="secondary"
+                            size="sm"
+                            class="w-full"
+                            @click="openPowerToggle({{ $device->id }}, {{ Js::from($device->name) }}, 'pause')"
+                        >
+                            <x-ui.icon name="pause" class="h-4 w-4" />
+                            Pause Monitoring
+                        </x-ui.button>
+                    @else
+                        <x-ui.button
+                            variant="secondary"
+                            size="sm"
+                            class="w-full"
+                            disabled
+                            title="Device is offline and cannot fetch TalkBack commands"
+                        >
+                            <x-ui.icon name="pause" class="h-4 w-4" />
+                            Pause (Offline)
+                        </x-ui.button>
+                    @endif
+                </div>
             </div>
         @endif
     </div>

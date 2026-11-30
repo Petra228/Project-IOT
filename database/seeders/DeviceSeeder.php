@@ -9,7 +9,7 @@ use Illuminate\Database\Seeder;
 class DeviceSeeder extends Seeder
 {
     /**
-     * Seed the primary real ThingSpeak device when configured, or demo monitors otherwise.
+     * Seed the primary ThingSpeak device when configured, or a single demo monitor otherwise.
      */
     public function run(): void
     {
@@ -50,22 +50,6 @@ class DeviceSeeder extends Seeder
                 'calibrated_at' => now()->subDays(5),
                 'last_seen_at' => now()->subSeconds(30),
                 'last_synced_at' => now()->subSeconds(10),
-                'last_evaluated_at' => now()->subMinutes(1),
-            ]
-        );
-
-        $bedroom = Device::query()->firstOrCreate(
-            ['thingspeak_channel_id' => '2400002'],
-            [
-                'name' => 'Bedroom',
-                'location_label' => 'Second Floor',
-                'model' => 'ESP32 + DHT11 + MQ-135',
-                'firmware_version' => '1.0.0',
-                'publish_interval' => 60,
-                'gas_baseline_mv' => null,
-                'calibrated_at' => null,
-                'last_seen_at' => now()->subMinutes(12),
-                'last_synced_at' => now()->subMinutes(1),
                 'last_evaluated_at' => now()->subMinutes(1),
             ]
         );
@@ -113,20 +97,6 @@ class DeviceSeeder extends Seeder
             }
 
             TelemetryReading::query()->upsert($rows, ['device_id', 'recorded_at']);
-        }
-
-        if ($bedroom->readings()->count() === 0) {
-            $now = now()->startOfMinute();
-            TelemetryReading::query()->create([
-                'device_id' => $bedroom->id,
-                'recorded_at' => $now->copy()->subMinutes(12),
-                'temperature' => 23,
-                'humidity' => 58,
-                'gas_mv' => 390,
-                'gas_index' => null,
-                'reported_interval' => 60,
-                'uptime_seconds' => 14200,
-            ]);
         }
     }
 }

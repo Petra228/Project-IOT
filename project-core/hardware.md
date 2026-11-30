@@ -50,8 +50,8 @@ Low output in clean air is normal for MQ-135; the response test is what proves i
 2. Every `publish_interval` seconds:
    - Read DHT11 (retry once on `NaN`; on failure leave `field1`/`field2` empty).
    - Read MQ-135: average 32 samples of `analogReadMilliVolts()`, multiply by the divider factor (`2`) to report sensor-side mV.
-   - `POST` one ThingSpeak update with `field1–field5` (§6).
-   - Fetch one TalkBack command (`commands/execute.json`) and apply it (§7).
+   - Unless paused (`standby`), `POST` one ThingSpeak update with `field1–field5` (§6).
+   - Fetch one TalkBack command (`commands/execute.json`) and apply it (§7). While paused, continue polling TalkBack so `RESUME` can be received without resetting the unit.
 3. Clamp any interval to `20–3600 s` and persist it to NVS so it survives restarts.
 
 ThingSpeak assigns the timestamp server-side, so the ESP32 needs no NTP sync.
@@ -89,6 +89,8 @@ Default `60 s` keeps up to 4 devices within budget. Check the account's usage pa
 |---|---|---|
 | `RESTART` | Call `ESP.restart()` after the command is fetched. | A reading arrives after `queued_at` whose `field5` (uptime) is smaller than the seconds elapsed since `queued_at`. |
 | `INTERVAL_<n>` (`n` = `20–3600`) | Set and persist `publish_interval = n`. | A reading arrives after `queued_at` with `field4 == n`. |
+| `PAUSE` | Enter software standby: skip ThingSpeak `POST` updates while keeping Wi-Fi/TalkBack polling active. | No new reading arrives later than `publish_interval + 30 s` after `queued_at` once `max(2 * publish_interval, 120 s)` has elapsed. |
+| `RESUME` | Exit standby and resume ThingSpeak `POST` updates (`field1–field5`). | A new reading arrives with `recorded_at > queued_at`. |
 
 - Unknown commands are ignored.
 - Commands not confirmed within the expiry window (`prd.md` §5.5) are marked `expired` in the app.

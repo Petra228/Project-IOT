@@ -26,7 +26,7 @@ return [
 
     'command_expiry_minutes' => 10,
 
-    'http_timeout' => 8,
+    'http_timeout' => (int) env('AEROMONITOR_HTTP_TIMEOUT', 12),
 
     'poll_interval_seconds' => 15,
 

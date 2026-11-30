@@ -33,7 +33,7 @@
 
     <div class="flex min-h-screen">
         <!-- Desktop Sidebar -->
-        <aside class="hidden w-60 shrink-0 border-r border-border bg-surface lg:flex lg:flex-col">
+        <aside class="hidden w-60 shrink-0 border-r border-border bg-surface lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto">
             <div class="flex h-14 items-center gap-2.5 border-b border-border px-5">
                 <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 text-text-primary">
                     <x-ui.logo class="h-7 w-7" />

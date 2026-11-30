@@ -13,14 +13,14 @@ use Illuminate\View\View;
 
 class DeviceController extends Controller
 {
-    public function index(Request $request, PreferenceResolver $preferenceResolver): View
+    public function index(Request $request, PreferenceResolver $preferenceResolver, SensorDataService $sensorDataService): View
     {
         $isAuthenticated = $request->user() !== null;
         $prefs = $preferenceResolver->resolve($request->user());
         $search = trim((string) $request->query('search', ''));
         $status = (string) $request->query('status', 'all');
 
-        if (! in_array($status, ['all', 'online', 'offline'], true)) {
+        if (! in_array($status, ['all', 'online', 'paused', 'offline'], true)) {
             $status = 'all';
         }
 
@@ -29,10 +29,25 @@ class DeviceController extends Controller
             ->orderBy('name')
             ->get();
 
+        $freshness = (int) config('aeromonitor.sync_freshness_seconds', 15);
+        $didSync = false;
+
+        foreach ($allDevices as $device) {
+            if ($device->last_synced_at === null || $device->last_synced_at->lte(now()->subSeconds($freshness))) {
+                $sensorDataService->ensureFresh($device);
+                $didSync = true;
+            }
+        }
+
+        if ($didSync) {
+            $allDevices->load(['latestReading', 'latestCommand']);
+        }
+
         $summary = [
             'total' => $allDevices->count(),
             'online' => $allDevices->filter(fn (Device $d): bool => $d->isOnline())->count(),
-            'offline' => $allDevices->filter(fn (Device $d): bool => ! $d->isOnline())->count(),
+            'paused' => $allDevices->filter(fn (Device $d): bool => $d->isPaused())->count(),
+            'offline' => $allDevices->filter(fn (Device $d): bool => ! $d->isPaused() && ! $d->isOnline())->count(),
             'needsCalibration' => $allDevices->filter(fn (Device $d): bool => $d->calibrationState() !== 'calibrated')->count(),
         ];
 
@@ -51,7 +66,11 @@ class DeviceController extends Controller
                 return false;
             }
 
-            if ($status === 'offline' && $device->isOnline()) {
+            if ($status === 'paused' && ! $device->isPaused()) {
+                return false;
+            }
+
+            if ($status === 'offline' && ($device->isPaused() || $device->isOnline())) {
                 return false;
             }
 
@@ -75,6 +94,7 @@ class DeviceController extends Controller
                     'gas_baseline_mv' => $device->gas_baseline_mv,
                     'calibration_state' => $device->calibrationState(),
                     'online' => $device->isOnline(),
+                    'paused' => $device->isPaused(),
                 ];
             }
         }

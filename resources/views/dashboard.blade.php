@@ -28,9 +28,27 @@
             </div>
 
             @if ($activeDevice)
+                @php
+                    $statusTone = match (true) {
+                        $overview['paused'] => 'warn',
+                        $overview['online'] => 'ok',
+                        $overview['apiError'] => 'warn',
+                        default => 'danger',
+                    };
+                    $statusLabel = match (true) {
+                        $overview['paused'] => 'Paused',
+                        $overview['online'] => 'Online',
+                        $overview['apiError'] => 'Sync unavailable',
+                        default => 'Offline',
+                    };
+                @endphp
                 <div class="flex items-center gap-2">
-                    <x-ui.badge tone="{{ $overview['online'] ? 'ok' : 'danger' }}" x-show="overview" ::class="overview?.online ? 'bg-accent-subtle text-status-ok border-accent-border' : 'bg-surface-muted text-status-danger border-status-danger/30'">
-                        <span x-text="overview?.online ? 'Online' : 'Offline'">{{ $overview['online'] ? 'Online' : 'Offline' }}</span>
+                    <x-ui.badge
+                        tone="{{ $statusTone }}"
+                        x-show="overview"
+                        ::class="overview?.paused || (!overview?.online && overview?.apiError) ? 'bg-surface-muted text-status-warn border-status-warn/30' : (overview?.online ? 'bg-accent-subtle text-status-ok border-accent-border' : 'bg-surface-muted text-status-danger border-status-danger/30')"
+                    >
+                        <span x-text="overview?.paused ? 'Paused' : (overview?.online ? 'Online' : (overview?.apiError ? 'Sync unavailable' : 'Offline'))">{{ $statusLabel }}</span>
                     </x-ui.badge>
                 </div>
             @endif
@@ -53,11 +71,24 @@
                 @endauth
             </x-ui.empty-state>
         @else
-            <template x-if="overview && (!overview.online || overview.apiError)">
-                <div>
+            <template x-if="overview && (overview.paused || !overview.online || overview.apiError)">
+                <div class="space-y-3">
                     <x-ui.alert-banner
                         tone="warn"
-                        x-show="overview && !overview.online"
+                        x-show="overview && overview.paused"
+                        x-cloak
+                    >
+                        <p class="font-semibold">Monitoring is paused</p>
+                        <p class="text-text-secondary">
+                            Showing latest local readings. Resume this device from the
+                            <a href="{{ route('devices.index') }}" class="font-medium text-accent underline underline-offset-2">Devices page</a>
+                            to restart telemetry uploads.
+                        </p>
+                    </x-ui.alert-banner>
+
+                    <x-ui.alert-banner
+                        tone="warn"
+                        x-show="overview && !overview.online && !overview.paused && !overview.apiError"
                         x-cloak
                     >
                         <p class="font-semibold">Device is offline</p>
@@ -69,7 +100,6 @@
 
                     <x-ui.alert-banner
                         tone="warn"
-                        class="mt-3"
                         x-show="overview && overview.apiError"
                         x-cloak
                     >

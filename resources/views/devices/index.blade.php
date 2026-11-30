@@ -9,6 +9,9 @@
             <div class="flex flex-wrap items-center gap-3">
                 <h1 class="text-[1.75rem] leading-9 font-semibold tracking-[-0.02em] text-text-primary">Devices</h1>
                 <x-ui.badge tone="ok">{{ $summary['online'] }} Online</x-ui.badge>
+                @if ($summary['paused'] > 0)
+                    <x-ui.badge tone="warn">{{ $summary['paused'] }} Paused</x-ui.badge>
+                @endif
             </div>
 
             <div class="flex flex-wrap items-center gap-3">
@@ -35,6 +38,7 @@
                     >
                         <option value="all" @selected($status === 'all')>All</option>
                         <option value="online" @selected($status === 'online')>Online</option>
+                        <option value="paused" @selected($status === 'paused')>Paused</option>
                         <option value="offline" @selected($status === 'offline')>Offline</option>
                     </select>
 
@@ -86,6 +90,7 @@
                     :items="[
                         ['label' => 'Total Devices', 'value' => $summary['total']],
                         ['label' => 'Online', 'value' => $summary['online'], 'class' => 'text-status-ok'],
+                        ['label' => 'Paused', 'value' => $summary['paused'], 'class' => $summary['paused'] > 0 ? 'text-status-warn' : ''],
                         ['label' => 'Offline', 'value' => $summary['offline'], 'class' => $summary['offline'] > 0 ? 'text-status-danger' : ''],
                         ['label' => 'Needs Calibration', 'value' => $summary['needsCalibration'], 'class' => $summary['needsCalibration'] > 0 ? 'text-status-warn' : ''],
                     ]"
@@ -135,18 +140,13 @@
                         </div>
 
                         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <x-ui.input id="add-model" name="model" label="Model" value="ESP32 + DHT11 + MQ-135" />
-                            <x-ui.input id="add-firmware" name="firmware_version" label="Firmware Version" />
-                        </div>
-
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <x-ui.input id="add-channel" name="thingspeak_channel_id" label="ThingSpeak Channel ID" required />
-                            <x-ui.input id="add-ts-key" name="thingspeak_read_api_key" type="password" label="ThingSpeak Read API Key" autocomplete="off" />
+                            <x-ui.input id="add-channel" name="thingspeak_channel_id" label="ThingSpeak Channel ID" hint="Reads field1 Temp, field2 Humidity, field3 MQ-135 mV." required />
+                            <x-ui.input id="add-ts-key" name="thingspeak_read_api_key" type="password" label="ThingSpeak Read API Key" autocomplete="new-password" data-1p-ignore data-lpignore="true" />
                         </div>
 
                         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <x-ui.input id="add-tb-id" name="talkback_app_id" label="TalkBack App ID" />
-                            <x-ui.input id="add-tb-key" name="talkback_api_key" type="password" label="TalkBack API Key" autocomplete="off" />
+                            <x-ui.input id="add-tb-key" name="talkback_api_key" type="password" label="TalkBack API Key" autocomplete="new-password" data-1p-ignore data-lpignore="true" />
                         </div>
 
                         <x-ui.input
@@ -198,17 +198,6 @@
 
                         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div>
-                                <label for="edit-model" class="mb-1.5 block text-sm font-medium text-text-secondary">Model</label>
-                                <input id="edit-model" name="model" type="text" x-model="activeSettingsDevice.model" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
-                            </div>
-                            <div>
-                                <label for="edit-firmware" class="mb-1.5 block text-sm font-medium text-text-secondary">Firmware Version</label>
-                                <input id="edit-firmware" name="firmware_version" type="text" x-model="activeSettingsDevice.firmware_version" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div>
                                 <label for="edit-channel" class="mb-1.5 block text-sm font-medium text-text-secondary">ThingSpeak Channel ID</label>
                                 <input id="edit-channel" name="thingspeak_channel_id" type="text" x-model="activeSettingsDevice.thingspeak_channel_id" required class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
                             </div>
@@ -217,7 +206,7 @@
                                     <label for="edit-ts-key" class="text-sm font-medium text-text-secondary">ThingSpeak Read Key</label>
                                     <span x-show="activeSettingsDevice?.thingspeak_key_configured" class="text-xs font-medium text-status-ok">Configured</span>
                                 </div>
-                                <input id="edit-ts-key" name="thingspeak_read_api_key" type="password" autocomplete="off" placeholder="Leave blank to keep existing" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary placeholder:text-text-disabled focus:border-accent">
+                                <input id="edit-ts-key" x-ref="editTsKey" name="thingspeak_read_api_key" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" placeholder="Leave blank to keep existing" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary placeholder:text-text-disabled focus:border-accent">
                             </div>
                         </div>
 
@@ -231,7 +220,7 @@
                                     <label for="edit-tb-key" class="text-sm font-medium text-text-secondary">TalkBack API Key</label>
                                     <span x-show="activeSettingsDevice?.talkback_key_configured" class="text-xs font-medium text-status-ok">Configured</span>
                                 </div>
-                                <input id="edit-tb-key" name="talkback_api_key" type="password" autocomplete="off" placeholder="Leave blank to keep existing" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary placeholder:text-text-disabled focus:border-accent">
+                                <input id="edit-tb-key" x-ref="editTbKey" name="talkback_api_key" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" placeholder="Leave blank to keep existing" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary placeholder:text-text-disabled focus:border-accent">
                             </div>
                         </div>
 
@@ -300,6 +289,29 @@
                         @csrf
                         <x-ui.button type="button" variant="secondary" autofocus @click="$refs.restartDialog.close()">Cancel</x-ui.button>
                         <x-ui.button type="submit" variant="primary">Queue Restart</x-ui.button>
+                    </form>
+                </div>
+            </dialog>
+
+            <!-- Pause / Resume Confirmation -->
+            <dialog x-ref="powerDialog" aria-labelledby="power-device-title" class="w-[calc(100%-2rem)] max-w-sm">
+                <div class="p-6">
+                    <h1 id="power-device-title" class="text-lg font-semibold text-text-primary">
+                        <span x-text="powerTarget.action === 'pause' ? 'Pause' : 'Resume'"></span>
+                        <span x-text="powerTarget.name"></span>?
+                    </h1>
+                    <p class="mt-2 text-sm text-text-secondary" x-show="powerTarget.action === 'pause'">
+                        This queues a PAUSE command via TalkBack. The ESP32 enters software standby (keeps polling TalkBack without uploading telemetry), and offline alerts stay suppressed.
+                    </p>
+                    <p class="mt-2 text-sm text-text-secondary" x-show="powerTarget.action === 'resume'">
+                        This queues a RESUME command via TalkBack. The ESP32 resumes ThingSpeak telemetry uploads on its next TalkBack poll cycle.
+                    </p>
+                    <form method="POST" :action="`/devices/${powerTarget.id}/${powerTarget.action}`" class="mt-5 flex justify-end gap-2">
+                        @csrf
+                        <x-ui.button type="button" variant="secondary" autofocus @click="$refs.powerDialog.close()">Cancel</x-ui.button>
+                        <x-ui.button type="submit" variant="primary">
+                            <span x-text="powerTarget.action === 'pause' ? 'Queue Pause' : 'Queue Resume'"></span>
+                        </x-ui.button>
                     </form>
                 </div>
             </dialog>

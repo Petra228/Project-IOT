@@ -68,10 +68,11 @@ it('calibrates clean-air baseline using median of post-warmup readings in last 1
     ]);
 
     // 1 warm-up reading (excluded) + 5 valid readings (median of 400, 410, 420, 430, 500 = 420)
-    TelemetryReading::factory()->create([
+    $warmupReading = TelemetryReading::factory()->create([
         'device_id' => $device->id,
         'recorded_at' => now()->subMinutes(10),
         'gas_mv' => 999,
+        'gas_index' => null,
         'uptime_seconds' => 60,
     ]);
 
@@ -80,6 +81,7 @@ it('calibrates clean-air baseline using median of post-warmup readings in last 1
             'device_id' => $device->id,
             'recorded_at' => now()->subMinutes(8 - $idx),
             'gas_mv' => $mv,
+            'gas_index' => null,
             'uptime_seconds' => 500,
         ]);
     }
@@ -90,8 +92,15 @@ it('calibrates clean-air baseline using median of post-warmup readings in last 1
         ->and($res['baseline_mv'])->toBe(420.0);
 
     $device->refresh();
+    $medianReading = TelemetryReading::query()
+        ->where('device_id', $device->id)
+        ->where('gas_mv', 420)
+        ->first();
+
     expect($device->gas_baseline_mv)->toBe(420.0)
-        ->and($device->calibrated_at)->not->toBeNull();
+        ->and($device->calibrated_at)->not->toBeNull()
+        ->and($warmupReading->fresh()->gas_index)->toBeNull()
+        ->and($medianReading?->gas_index)->toBe(100);
 });
 
 it('performs hybrid backfill of hourly averages and recent raw readings without triggering historical alerts', function (): void {

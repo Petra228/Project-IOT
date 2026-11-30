@@ -11,7 +11,7 @@
         class="inline-flex min-h-11 max-w-64 items-center gap-2 rounded-[var(--radius-md)] border border-border-strong bg-surface-muted px-3 text-sm font-medium text-text-primary hover:bg-surface-elevated"
     >
         @if ($activeDevice)
-            <x-ui.status-pill :online="$activeDevice->isOnline()" :label="$activeDevice->name" />
+            <x-ui.status-pill :online="$activeDevice->isOnline()" :paused="$activeDevice->isPaused()" :label="$activeDevice->name" />
         @else
             <x-ui.status-pill :online="false" label="No devices" />
         @endif
@@ -37,7 +37,7 @@
                                 class="flex w-full items-center justify-between gap-2 rounded-[var(--radius-md)] px-3 py-2 text-left text-sm transition-colors duration-150 {{ $activeDevice && $activeDevice->id === $device->id ? 'bg-accent-subtle text-text-primary' : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary' }}"
                             >
                                 <span class="flex min-w-0 items-center gap-2">
-                                    <span class="h-2 w-2 shrink-0 rounded-full {{ $device->isOnline() ? 'bg-status-ok' : 'bg-status-danger' }}" aria-hidden="true"></span>
+                                    <span class="h-2 w-2 shrink-0 rounded-full {{ $device->isPaused() ? 'bg-status-warn' : ($device->isOnline() ? 'bg-status-ok' : 'bg-status-danger') }}" aria-hidden="true"></span>
                                     <span class="truncate font-medium">{{ $device->name }}</span>
                                 </span>
                                 <span class="shrink-0 text-xs text-text-muted">{{ $device->location_label }}</span>

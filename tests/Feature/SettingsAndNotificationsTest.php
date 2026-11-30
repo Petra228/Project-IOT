@@ -13,6 +13,12 @@ it('restricts settings to authenticated users and saves preferences', function (
     $user = User::factory()->create();
 
     $this->actingAs($user)
+        ->get('/settings')
+        ->assertOk()
+        ->assertSee('System &amp; Storage', false)
+        ->assertDontSee('System &amp;amp; Storage', false);
+
+    $this->actingAs($user)
         ->put('/settings', [
             'location_name' => 'Apartment 4B',
             'date_format' => 'YYYY-MM-DD',

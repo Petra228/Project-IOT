@@ -165,31 +165,62 @@
                 <!-- Right Rail: Summary + Daily Trend -->
                 <div class="space-y-6 xl:col-span-4">
                     @php
-                        $summaryItems = [];
+                        $summaryRows = [];
                         if (in_array('temperature', $metrics, true)) {
                             $s = $history['summary']['temperature'] ?? ['avg' => null, 'min' => null, 'max' => null];
-                            $summaryItems[] = [
+                            $summaryRows[] = [
                                 'label' => "Temperature ({$tempUnitLabel})",
-                                'value' => $s['avg'] !== null ? "Avg {$s['avg']} · Min {$s['min']} · Max {$s['max']}" : 'N/A',
+                                'avg' => $s['avg'],
+                                'min' => $s['min'],
+                                'max' => $s['max'],
                             ];
                         }
                         if (in_array('humidity', $metrics, true)) {
                             $s = $history['summary']['humidity'] ?? ['avg' => null, 'min' => null, 'max' => null];
-                            $summaryItems[] = [
+                            $summaryRows[] = [
                                 'label' => 'Humidity (%)',
-                                'value' => $s['avg'] !== null ? "Avg {$s['avg']} · Min {$s['min']} · Max {$s['max']}" : 'N/A',
+                                'avg' => $s['avg'],
+                                'min' => $s['min'],
+                                'max' => $s['max'],
                             ];
                         }
                         if (in_array('gas_index', $metrics, true)) {
                             $s = $history['summary']['gas_index'] ?? ['avg' => null, 'min' => null, 'max' => null];
-                            $summaryItems[] = [
+                            $summaryRows[] = [
                                 'label' => $gasLabel,
-                                'value' => $s['avg'] !== null ? "Avg {$s['avg']} · Min {$s['min']} · Max {$s['max']}" : 'N/A',
+                                'avg' => $s['avg'],
+                                'min' => $s['min'],
+                                'max' => $s['max'],
                             ];
                         }
                     @endphp
 
-                    <x-ui.stat-list title="Window Summary" :items="$summaryItems" />
+                    <x-ui.card padding="p-6">
+                        <h2 class="text-lg font-semibold text-text-primary">Window Summary</h2>
+
+                        @if (count($summaryRows) > 0)
+                            <table class="mt-4 w-full border-collapse text-sm">
+                                <thead>
+                                    <tr class="border-b border-border text-xs font-medium text-text-muted">
+                                        <th scope="col" class="pb-2 pr-3 text-left font-medium">Metric</th>
+                                        <th scope="col" class="w-16 pb-2 text-right font-medium">Avg</th>
+                                        <th scope="col" class="w-16 pb-2 text-right font-medium">Min</th>
+                                        <th scope="col" class="w-16 pb-2 text-right font-medium">Max</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border tabular-nums">
+                                    @foreach ($summaryRows as $row)
+                                        <tr>
+                                            <th scope="row" class="py-2.5 pr-3 text-left font-normal text-text-secondary">{{ $row['label'] }}</th>
+                                            <td class="w-16 py-2.5 text-right font-semibold text-text-primary">{{ $row['avg'] ?? 'N/A' }}</td>
+                                            <td class="w-16 py-2.5 text-right font-semibold text-text-primary">{{ $row['min'] ?? 'N/A' }}</td>
+                                            <td class="w-16 py-2.5 text-right font-semibold text-text-primary">{{ $row['max'] ?? 'N/A' }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        @endif
+                    </x-ui.card>
 
                     <x-ui.chart-card title="Daily Trend" subtitle="One point per day">
                         <div class="h-[240px]">

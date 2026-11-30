@@ -19,7 +19,7 @@ class UserSeeder extends Seeder
         User::query()->updateOrCreate(
             ['email' => 'demo@aeromonitor.local'],
             [
-                'name' => 'Household Member',
+                'name' => 'Demo user',
                 'password' => Hash::make('password'),
                 'date_format' => $settings->date_format,
                 'timezone' => $settings->timezone,

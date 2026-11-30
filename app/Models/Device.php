@@ -22,6 +22,8 @@ class Device extends Model
         'talkback_app_id',
         'talkback_api_key',
         'publish_interval',
+        'is_paused',
+        'paused_at',
         'gas_baseline_mv',
         'calibrated_at',
         'last_seen_at',
@@ -43,6 +45,8 @@ class Device extends Model
             'thingspeak_read_api_key' => 'encrypted',
             'talkback_api_key' => 'encrypted',
             'publish_interval' => 'integer',
+            'is_paused' => 'boolean',
+            'paused_at' => 'datetime',
             'gas_baseline_mv' => 'float',
             'calibrated_at' => 'datetime',
             'last_seen_at' => 'datetime',
@@ -93,8 +97,17 @@ class Device extends Model
         return max($multiplier * $interval, $minSeconds);
     }
 
+    public function isPaused(): bool
+    {
+        return (bool) $this->is_paused;
+    }
+
     public function isOnline(?CarbonInterface $now = null): bool
     {
+        if ($this->isPaused()) {
+            return false;
+        }
+
         if ($this->last_seen_at === null) {
             return false;
         }
@@ -102,6 +115,15 @@ class Device extends Model
         $now ??= now();
 
         return $this->last_seen_at->diffInSeconds($now, false) <= $this->offlineAfterSeconds();
+    }
+
+    public function connectionStatus(?CarbonInterface $now = null): string
+    {
+        if ($this->isPaused()) {
+            return 'paused';
+        }
+
+        return $this->isOnline($now) ? 'online' : 'offline';
     }
 
     public function isThingspeakKeyConfigured(): bool
@@ -143,6 +165,10 @@ class Device extends Model
 
     public function dailyMessagesEstimate(): int
     {
+        if ($this->isPaused()) {
+            return 0;
+        }
+
         $interval = max(1, (int) $this->publish_interval);
 
         return (int) round(86400 / $interval);

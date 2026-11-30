@@ -14,7 +14,7 @@ class TalkBackService
 {
     public function isValidCommand(string $command): bool
     {
-        if ($command === 'RESTART') {
+        if (in_array($command, ['RESTART', 'PAUSE', 'RESUME'], true)) {
             return true;
         }
 
@@ -35,7 +35,11 @@ class TalkBackService
             throw new InvalidArgumentException("Unsupported TalkBack command: {$command}");
         }
 
-        $type = str_starts_with($command, 'INTERVAL_') ? 'interval' : 'restart';
+        $type = match (true) {
+            str_starts_with($command, 'INTERVAL_') => 'interval',
+            in_array($command, ['PAUSE', 'RESUME'], true) => 'power',
+            default => 'restart',
+        };
 
         $device->commands()
             ->where('status', 'queued')
@@ -127,6 +131,32 @@ class TalkBackService
                 ->orderBy('recorded_at')
                 ->get();
 
+            if ($command->command === 'PAUSE') {
+                $graceSeconds = max(1, (int) $device->publish_interval) + 30;
+                $confirmAfterSeconds = max((int) $device->publish_interval * 2, 120);
+
+                if (now()->greaterThanOrEqualTo($command->queued_at->copy()->addSeconds($confirmAfterSeconds))) {
+                    $latestAfterQueue = $readings->last();
+
+                    if ($latestAfterQueue === null || $latestAfterQueue->recorded_at->lte($command->queued_at->copy()->addSeconds($graceSeconds))) {
+                        $command->update([
+                            'status' => 'confirmed',
+                            'confirmed_at' => now(),
+                        ]);
+
+                        continue;
+                    }
+
+                    if ($command->queued_at->lte($expiryCutoff)) {
+                        $command->update([
+                            'status' => 'expired',
+                        ]);
+                    }
+                }
+
+                continue;
+            }
+
             $confirmedAt = null;
 
             foreach ($readings as $reading) {
@@ -144,6 +174,9 @@ class TalkBackService
                         $confirmedAt = $reading->recorded_at;
                         break;
                     }
+                } elseif ($command->command === 'RESUME') {
+                    $confirmedAt = $reading->recorded_at;
+                    break;
                 }
             }
 
