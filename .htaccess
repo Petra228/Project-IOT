@@ -1,18 +1,14 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    
-    # Redirect all requests to the public folder
-    RewriteRule ^(.*)$ public/$1 [L]
+
+    # Block dotfiles and hidden directories (.env, .git, etc.)
+    RewriteRule "(^|/)\." - [F,L]
+
+    # Block sensitive application files and directories
+    RewriteRule ^(artisan|composer\.json|composer\.lock|package\.json|package-lock\.json|phpunit\.xml|vite\.config\.js|AGENTS\.md|CLAUDE\.md|README\.md)$ - [F,L]
+    RewriteRule ^(app|bootstrap|config|database|project-core|resources|routes|storage|tests|vendor)(/|$) - [F,L]
+
+    # Forward everything else to Laravel public directory
+    RewriteRule ^$ public/ [L]
+    RewriteRule ^((?!public/).*)$ public/$1 [L]
 </IfModule>
-
-# Security: Block access to .env and other sensitive hidden files
-<FilesMatch "^\.">
-    Order allow,deny
-    Deny from all
-</FilesMatch>
-
-# Security: Block access to configuration files
-<FilesMatch "^(artisan|composer\.json|package\.json|README\.md)$">
-    Order allow,deny
-    Deny from all
-</FilesMatch>

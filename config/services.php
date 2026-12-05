@@ -8,7 +8,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | This file is for storing the credentials for third party services such
-    | as Mailgun, Postmark, AWS and more. This file provides the de facto
+    | as Resend, Postmark, AWS, and more. This file provides the de facto
     | location for this type of information, allowing packages to have
     | a conventional file to locate the various service credentials.
     |
@@ -33,6 +33,18 @@ return [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
+    ],
+
+    'thingspeak' => [
+        'base_url' => env('THINGSPEAK_BASE_URL', 'https://api.thingspeak.com'),
+        'ca_bundle' => env('THINGSPEAK_CA_BUNDLE'),
+        'channel_id' => env('THINGSPEAK_CHANNEL_ID'),
+        'read_api_key' => env('THINGSPEAK_READ_API_KEY'),
+    ],
+
+    'talkback' => [
+        'app_id' => env('TALKBACK_APP_ID'),
+        'api_key' => env('TALKBACK_API_KEY'),
     ],
 
 ];
