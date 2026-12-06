@@ -1,10 +1,11 @@
 <?php
 
+use App\Http\Controllers\Api\DeviceHistoryController;
+use App\Models\Alert;
 use App\Models\Device;
 use App\Models\TelemetryReading;
 use App\Models\User;
 use Carbon\CarbonImmutable;
-use App\Http\Controllers\Api\DeviceHistoryController;
 
 it('allows historical date windows longer than 31 days', function (): void {
     $timezone = 'Asia/Jakarta';
@@ -74,4 +75,34 @@ it('streams RFC 4180 CSV export honoring user temperature unit and selected metr
     expect($csv)->toContain('Temperature (F)')
         ->and($csv)->toContain('77')
         ->and($csv)->not->toContain('Humidity (%)');
+});
+
+it('shows triggered alerts with local date and time in the historical alert log', function (): void {
+    $user = User::factory()->create([
+        'date_format' => 'YYYY-MM-DD',
+        'timezone' => 'Asia/Jakarta',
+    ]);
+    $device = Device::factory()->create(['name' => 'Living Room']);
+    Alert::factory()->create([
+        'device_id' => $device->id,
+        'title' => 'Room Too Cold',
+        'triggered_at' => CarbonImmutable::parse('2026-03-04 18:25:00', 'UTC'),
+        'status' => 'resolved',
+    ]);
+    Alert::factory()->create([
+        'device_id' => $device->id,
+        'title' => 'Outside Date Range',
+        'triggered_at' => CarbonImmutable::parse('2026-03-04 16:59:00', 'UTC'),
+    ]);
+
+    $this->actingAs($user)
+        ->withSession(['selected_device_id' => $device->id])
+        ->get('/history?section=alerts&from=2026-03-05&to=2026-03-05')
+        ->assertOk()
+        ->assertSee('Alert History')
+        ->assertSee('Room Too Cold')
+        ->assertSee('2026-03-05 01:25')
+        ->assertSee('Resolved')
+        ->assertDontSee('Outside Date Range')
+        ->assertDontSee('Hourly Averages');
 });

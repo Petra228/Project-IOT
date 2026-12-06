@@ -7,6 +7,7 @@
         'to' => $to,
         'metrics' => $metrics,
     ];
+    $sectionQuery = array_merge($queryBase, ['section' => $section]);
 @endphp
 
 <x-layouts.app title="Historical Data">
@@ -30,38 +31,66 @@
 
             @if ($activeDevice)
                 <form method="GET" action="{{ route('history.index') }}" class="flex flex-wrap items-end gap-3">
+                    <input type="hidden" name="section" value="{{ $section }}">
                     <x-ui.date-range :from="$from" :to="$to" />
 
-                    <x-ui.dropdown label="Select Metrics">
-                        <div class="space-y-1 p-1">
-                            @foreach (['temperature' => 'Temperature', 'humidity' => 'Humidity', 'gas_index' => 'Gas Index'] as $key => $label)
-                                <label class="flex min-h-9 items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 text-sm text-text-primary hover:bg-surface-muted">
-                                    <input
-                                        type="checkbox"
-                                        name="metrics[]"
-                                        value="{{ $key }}"
-                                        class="h-4 w-4 rounded border-border-strong bg-surface-muted accent-accent"
-                                        @checked(in_array($key, $metrics, true))
-                                        @click="toggleMetric('{{ $key }}', $event)"
-                                    >
-                                    <span>{{ $label }}</span>
-                                </label>
-                            @endforeach
-                        </div>
-                    </x-ui.dropdown>
+                    @if ($section === 'readings')
+                        <x-ui.dropdown label="Select Metrics">
+                            <div class="space-y-1 p-1">
+                                @foreach (['temperature' => 'Temperature', 'humidity' => 'Humidity', 'gas_index' => 'Gas Index'] as $key => $label)
+                                    <label class="flex min-h-9 items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 text-sm text-text-primary hover:bg-surface-muted">
+                                        <input
+                                            type="checkbox"
+                                            name="metrics[]"
+                                            value="{{ $key }}"
+                                            class="h-4 w-4 rounded border-border-strong bg-surface-muted accent-accent"
+                                            @checked(in_array($key, $metrics, true))
+                                            @click="toggleMetric('{{ $key }}', $event)"
+                                        >
+                                        <span>{{ $label }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </x-ui.dropdown>
+                    @endif
 
                     <x-ui.button type="submit" variant="primary">Apply</x-ui.button>
 
-                    <x-ui.button
-                        :href="route('history.export', $queryBase)"
-                        variant="secondary"
-                    >
-                        <x-ui.icon name="file-down" class="h-4 w-4" />
-                        Export CSV
-                    </x-ui.button>
+                    @if ($section === 'readings')
+                        <x-ui.button
+                            :href="route('history.export', $queryBase)"
+                            variant="secondary"
+                        >
+                            <x-ui.icon name="file-down" class="h-4 w-4" />
+                            Export CSV
+                        </x-ui.button>
+                    @endif
                 </form>
             @endif
         </div>
+
+        @if ($activeDevice)
+            <nav aria-label="Historical data sections" class="inline-flex items-center gap-1 rounded-[var(--radius-md)] border border-border-strong bg-surface-muted p-1">
+                <a
+                    href="{{ route('history.index', array_merge($queryBase, ['section' => 'readings'])) }}"
+                    @class([
+                        'min-h-9 rounded-[var(--radius-sm)] px-3 py-2 text-sm font-medium',
+                        'bg-accent-fill text-on-accent-fill' => $section === 'readings',
+                        'text-text-secondary hover:bg-surface-elevated hover:text-text-primary' => $section !== 'readings',
+                    ])
+                    @if ($section === 'readings') aria-current="page" @endif
+                >Readings</a>
+                <a
+                    href="{{ route('history.index', array_merge($queryBase, ['section' => 'alerts'])) }}"
+                    @class([
+                        'min-h-9 rounded-[var(--radius-sm)] px-3 py-2 text-sm font-medium',
+                        'bg-accent-fill text-on-accent-fill' => $section === 'alerts',
+                        'text-text-secondary hover:bg-surface-elevated hover:text-text-primary' => $section !== 'alerts',
+                    ])
+                    @if ($section === 'alerts') aria-current="page" @endif
+                >Alert Log</a>
+            </nav>
+        @endif
 
         @if (! $activeDevice)
             <x-ui.empty-state
@@ -74,6 +103,55 @@
                 @endauth
             </x-ui.empty-state>
         @else
+            @if ($section === 'alerts')
+                <x-ui.card padding="p-6">
+                    <h2 class="text-lg font-semibold text-text-primary">Alert History</h2>
+
+                    @if ($alertHistory->isEmpty())
+                        <div class="py-12 text-center text-sm text-text-muted">
+                            No alerts were triggered for {{ $from }} to {{ $to }}.
+                        </div>
+                    @else
+                        <div
+                            tabindex="0"
+                            role="region"
+                            aria-label="Alert history for {{ $activeDevice->name }}"
+                            class="table-scroll-region mt-4 max-h-[34rem] overflow-auto rounded-[var(--radius-md)] border border-border"
+                        >
+                            <table class="w-full border-collapse text-left text-sm">
+                                <thead class="border-b border-border bg-surface-elevated text-xs font-semibold uppercase tracking-wide text-text-muted">
+                                    <tr>
+                                        <th scope="col" class="px-4 py-3">Date &amp; Time</th>
+                                        <th scope="col" class="px-4 py-3">Alert</th>
+                                        <th scope="col" class="px-4 py-3">Details</th>
+                                        <th scope="col" class="px-4 py-3">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border">
+                                    @foreach ($alertHistory as $alert)
+                                        <tr class="hover:bg-surface-elevated/60">
+                                            <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-text-secondary">
+                                                {{ \App\Services\UnitConverter::formatDate($alert->triggered_at, $prefs['date_format'], $prefs['timezone']) }}
+                                            </td>
+                                            <td class="px-4 py-3 font-medium text-text-primary">{{ $alert->title }}</td>
+                                            <td class="px-4 py-3 text-text-secondary">{{ $alert->message }}</td>
+                                            <td class="px-4 py-3 text-text-secondary">{{ ucfirst($alert->status) }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <x-ui.pagination
+                            class="mt-4"
+                            :page="$alertHistory->currentPage()"
+                            :lastPage="$alertHistory->lastPage()"
+                            :prevUrl="$alertHistory->previousPageUrl()"
+                            :nextUrl="$alertHistory->nextPageUrl()"
+                        />
+                    @endif
+                </x-ui.card>
+            @else
             <div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
                 <!-- Hourly Table -->
                 <div class="xl:col-span-8">
@@ -148,8 +226,8 @@
                             @php
                                 $page = $history['pagination']['page'];
                                 $lastPage = $history['pagination']['lastPage'];
-                                $prevUrl = $page > 1 ? route('history.index', array_merge($queryBase, ['page' => $page - 1])) : null;
-                                $nextUrl = $page < $lastPage ? route('history.index', array_merge($queryBase, ['page' => $page + 1])) : null;
+                                $prevUrl = $page > 1 ? route('history.index', array_merge($sectionQuery, ['page' => $page - 1])) : null;
+                                $nextUrl = $page < $lastPage ? route('history.index', array_merge($sectionQuery, ['page' => $page + 1])) : null;
                             @endphp
                             <x-ui.pagination
                                 class="mt-4"
@@ -198,6 +276,7 @@
                     </x-ui.chart-card>
                 </div>
             </div>
+            @endif
         @endif
     </div>
 </x-layouts.app>

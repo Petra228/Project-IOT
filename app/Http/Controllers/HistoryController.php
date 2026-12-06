@@ -28,9 +28,17 @@ class HistoryController extends Controller
         );
         $metrics = DeviceHistoryController::resolveMetrics($request->query('metrics'));
         $page = max(1, (int) $request->query('page', 1));
+        $section = $request->query('section') === 'alerts' ? 'alerts' : 'readings';
 
-        $history = $activeDevice !== null
+        $history = $activeDevice !== null && $section === 'readings'
             ? $sensorDataService->getHistory($activeDevice, $fromLocal, $toLocal, $metrics, $page, $prefs)
+            : null;
+        $alertHistory = $activeDevice !== null && $section === 'alerts'
+            ? $activeDevice->alerts()
+                ->whereBetween('triggered_at', [$fromLocal->utc(), $toLocal->endOfDay()->utc()])
+                ->latest('triggered_at')
+                ->paginate(20)
+                ->withQueryString()
             : null;
 
         return view('history.index', [
@@ -39,6 +47,8 @@ class HistoryController extends Controller
             'to' => $toLocal->format('Y-m-d'),
             'metrics' => $metrics,
             'history' => $history,
+            'alertHistory' => $alertHistory,
+            'section' => $section,
             'prefs' => $prefs,
         ]);
     }

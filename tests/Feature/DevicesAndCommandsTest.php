@@ -1,9 +1,74 @@
 <?php
 
+use App\Models\AlertRule;
 use App\Models\Device;
 use App\Models\DeviceCommand;
+use App\Models\TelemetryReading;
 use App\Models\User;
+use App\Notifications\AlertTriggered;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+
+it('creates and notifies a temperature alert when the dashboard refreshes', function (): void {
+    $user = User::factory()->create();
+    $device = Device::factory()->create([
+        'last_seen_at' => now(),
+        'last_synced_at' => now(),
+        'last_evaluated_at' => null,
+    ]);
+    AlertRule::factory()->create([
+        'metric' => 'temperature',
+        'operator' => 'gt',
+        'threshold' => 32.0,
+        'enabled' => true,
+    ]);
+    TelemetryReading::factory()->create([
+        'device_id' => $device->id,
+        'recorded_at' => now()->subMinute(),
+        'temperature' => 33.0,
+    ]);
+    Notification::fake();
+
+    $this->actingAs($user)
+        ->getJson("/api/devices/{$device->id}/overview")
+        ->assertOk();
+
+    $this->assertDatabaseHas('alerts', [
+        'device_id' => $device->id,
+        'metric' => 'temperature',
+        'value' => 33.0,
+        'threshold' => 32.0,
+    ]);
+    Notification::assertSentTo($user, AlertTriggered::class);
+});
+
+it('creates an offline alert when the dashboard refreshes after the offline window', function (): void {
+    $user = User::factory()->create();
+    $device = Device::factory()->create([
+        'last_seen_at' => now()->subMinutes(10),
+        'last_synced_at' => now(),
+        'last_evaluated_at' => null,
+    ]);
+    AlertRule::factory()->create([
+        'metric' => 'device_offline',
+        'operator' => null,
+        'threshold' => null,
+        'enabled' => true,
+    ]);
+    Notification::fake();
+
+    $this->actingAs($user)
+        ->getJson("/api/devices/{$device->id}/overview")
+        ->assertOk()
+        ->assertJsonPath('online', false);
+
+    $this->assertDatabaseHas('alerts', [
+        'device_id' => $device->id,
+        'metric' => 'device_offline',
+        'status' => 'active',
+    ]);
+    Notification::assertSentTo($user, AlertTriggered::class);
+});
 
 it('redacts credentials and commands from guests in public read mode', function (): void {
     config()->set('aeromonitor.public_read', true);

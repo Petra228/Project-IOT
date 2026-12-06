@@ -107,3 +107,31 @@ it('skips null metric values and evaluates device_offline rules', function (): v
 
     expect(Alert::query()->where('alert_rule_id', $offlineRule->id)->first()->status)->toBe('resolved');
 });
+
+it('creates a room-too-cold alert below the default 10 degree threshold', function (): void {
+    $user = User::factory()->create();
+    $device = Device::factory()->create([
+        'last_seen_at' => now()->subSeconds(10),
+        'last_evaluated_at' => null,
+    ]);
+    $rule = AlertRule::query()
+        ->where('metric', 'temperature')
+        ->where('operator', 'lt')
+        ->whereNull('device_id')
+        ->firstOrFail();
+    TelemetryReading::factory()->create([
+        'device_id' => $device->id,
+        'recorded_at' => now()->subMinute(),
+        'temperature' => 9.0,
+    ]);
+    Notification::fake();
+
+    app(AlertEvaluator::class)->evaluateDevice($device);
+
+    $alert = Alert::query()->where('device_id', $device->id)->firstOrFail();
+
+    expect($alert->title)->toBe('Room Too Cold')
+        ->and($alert->threshold)->toBe(10.0)
+        ->and($alert->value)->toBe(9.0);
+    Notification::assertSentTo($user, AlertTriggered::class);
+});

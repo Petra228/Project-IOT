@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Device;
+use App\Services\AlertEvaluator;
 use App\Services\PreferenceResolver;
 use App\Services\SensorDataService;
 use Illuminate\Http\JsonResponse;
@@ -15,14 +16,15 @@ class DeviceOverviewController extends Controller
         Request $request,
         Device $device,
         SensorDataService $sensorDataService,
+        AlertEvaluator $alertEvaluator,
         PreferenceResolver $preferenceResolver
     ): JsonResponse {
         $prefs = $preferenceResolver->resolve($request->user());
         $range = (string) $request->query('range', 'live');
+        $overview = $sensorDataService->getOverview($device, $range, $prefs);
 
-        return response()->json(
-            $sensorDataService->getOverview($device, $range, $prefs),
-            200
-        );
+        $alertEvaluator->evaluateDevice($device->refresh());
+
+        return response()->json($overview, 200);
     }
 }

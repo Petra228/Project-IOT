@@ -204,7 +204,7 @@ class AlertEvaluator
         $direction = $rule->operator === 'lt' ? 'Low' : 'High';
 
         return match ($rule->metric) {
-            'temperature' => "{$direction} Temperature",
+            'temperature' => $rule->operator === 'lt' ? 'Room Too Cold' : "{$direction} Temperature",
             'humidity' => "{$direction} Humidity",
             'gas_index' => "{$direction} Gas Index",
             default => 'Environment Alert',
