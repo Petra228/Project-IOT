@@ -101,8 +101,18 @@ class SensorDataService
             }
 
             $now = now();
+            $previousLatestUtc = $latestRecordedAt !== null ? CarbonImmutable::parse($latestRecordedAt, 'UTC') : null;
             $parsed = $this->parseFeedRows($device, $feeds, $now, false, $channelMeta);
             $rows = $parsed['rows'];
+
+            if (
+                $previousLatestUtc !== null
+                && $parsed['minRecordedAt'] !== null
+                && $previousLatestUtc->diffInMinutes($parsed['minRecordedAt'], false) >= 60
+            ) {
+                Cache::forget($this->historicalCoverageCacheKey($device));
+            }
+
             $maxRecordedAt = $this->laterTimestamp(
                 $device->last_seen_at ? CarbonImmutable::instance($device->last_seen_at)->utc() : null,
                 $parsed['maxRecordedAt']
@@ -949,8 +959,8 @@ class SensorDataService
     }
 
     /**
-     * Hydrate a user-selected historical range from the existing ThingSpeak backfill service.
-     * Repeated requests for the same range are cached for six hours.
+     * Hydrate a user-selected historical range from ThingSpeak, filling only missing days.
+     * Repeated requests for the same range are cached for six hours (or five minutes on error).
      */
     private function ensureHistoryRangeCoverage(
         Device $device,
@@ -962,55 +972,55 @@ class SensorDataService
         }
 
         $rangeKey = sha1($device->id.'|'.$fromUtc->format('Y-m-d').'|'.$toUtc->format('Y-m-d'));
-        $cacheKey = "thingspeak:history_range:{$rangeKey}";
-        if (Cache::has($cacheKey)) {
-            return;
-        }
-
-        $hasReadingsInRange = $device->readings()
-            ->whereBetween('recorded_at', [$fromUtc->format('Y-m-d H:i:s'), $toUtc->format('Y-m-d H:i:s')])
-            ->exists();
-
-        $minimumRecordedAt = $device->readings()->min('recorded_at');
-        $needsFromUtc = $minimumRecordedAt === null
-            || CarbonImmutable::parse((string) $minimumRecordedAt, 'UTC')->greaterThan($fromUtc);
-
-        if ($hasReadingsInRange && ! $needsFromUtc) {
-            Cache::put($cacheKey, true, now()->addHours(6));
-
-            return;
-        }
-
-        $result = $this->backfillDevice($device, $fromUtc, 24);
-
-        Cache::put(
-            $cacheKey,
-            true,
-            now()->addMinutes($result['apiError'] ? 5 : 360)
-        );
-    }
-
-    /**
-     * Ensure the device has 30-day historical telemetry coverage for Monthly, Weekly, and Daily charts.
-     * Uses ThingSpeak daily averages beyond 7 days and 36-hour chunked hourly averages within 7 days,
-     * guarded by a per-device cache cooldown so polling never repeats historical requests.
-     */
-    public function ensureHistoricalCoverage(Device $device): void
-    {
-        if (empty($device->thingspeak_channel_id)) {
-            return;
-        }
-
-        $cacheKey = "thingspeak:history_hydrated:{$device->id}";
+        $cacheKey = "thingspeak:history_range:v2:{$rangeKey}";
         if (Cache::has($cacheKey)) {
             return;
         }
 
         $nowUtc = CarbonImmutable::now('UTC');
-        $minRecordedAt = $device->readings()->min('recorded_at');
-        $minUtc = $minRecordedAt !== null ? CarbonImmutable::parse((string) $minRecordedAt, 'UTC') : null;
+        $rangeStartDay = $fromUtc->startOfDay();
+        $rangeEndDay = $toUtc->greaterThan($nowUtc) ? $nowUtc->startOfDay() : $toUtc->startOfDay();
 
-        if ($minUtc !== null && $minUtc->lessThanOrEqualTo($nowUtc->subDays(29))) {
+        $coveredDays = [];
+        foreach (
+            $device->readings()
+                ->whereBetween('recorded_at', [
+                    $rangeStartDay->format('Y-m-d H:i:s'),
+                    $rangeEndDay->endOfDay()->format('Y-m-d H:i:s'),
+                ])
+                ->select('recorded_at')
+                ->cursor() as $reading
+        ) {
+            $ts = CarbonImmutable::instance($reading->recorded_at)->utc();
+            $coveredDays[$ts->format('Y-m-d')] = true;
+        }
+
+        $oneDayAgo = $nowUtc->subDay();
+        $missingOlderChunks = [];
+        $needsRecentRaw = false;
+
+        $cursor = $rangeStartDay;
+        while ($cursor->lessThanOrEqualTo($rangeEndDay)) {
+            $dayKey = $cursor->format('Y-m-d');
+            if (! isset($coveredDays[$dayKey])) {
+                $chunkEnd = $cursor->endOfDay();
+                if ($chunkEnd->greaterThan($nowUtc)) {
+                    $chunkEnd = $nowUtc;
+                }
+
+                if ($chunkEnd->greaterThan($oneDayAgo)) {
+                    $needsRecentRaw = true;
+                } else {
+                    $missingOlderChunks[] = [
+                        'start' => $cursor->format('Y-m-d\TH:i:s\Z'),
+                        'end' => $chunkEnd->format('Y-m-d\TH:i:s\Z'),
+                    ];
+                }
+            }
+            $cursor = $cursor->addDay();
+        }
+
+        if ($missingOlderChunks === [] && ! $needsRecentRaw) {
             Cache::put($cacheKey, true, now()->addHours(6));
 
             return;
@@ -1022,138 +1032,227 @@ class SensorDataService
         $timeout = max(12, (int) config('aeromonitor.http_timeout', 8));
         $httpOptions = TalkBackService::httpOptions();
         $now = now();
+        $hadError = false;
+        $channelCreatedAt = null;
+
+        if ($missingOlderChunks !== []) {
+            $poolResult = $this->fetchPooledFeedChunks(
+                device: $device,
+                feedsUrl: $feedsUrl,
+                readApiKey: $readApiKey,
+                chunks: array_reverse($missingOlderChunks),
+                average: 60,
+                timeout: $timeout,
+                httpOptions: $httpOptions,
+                now: $now,
+                batchSize: 4
+            );
+            $hadError = $poolResult['hadError'];
+            $channelCreatedAt = $poolResult['channelCreatedAt'];
+        }
+
+        if ($needsRecentRaw) {
+            $rawStart = $rangeStartDay->greaterThan($oneDayAgo) ? $rangeStartDay : $oneDayAgo;
+            if ($channelCreatedAt !== null && $channelCreatedAt->greaterThan($rawStart)) {
+                $rawStart = $channelCreatedAt;
+            }
+            $rawEnd = $toUtc->lessThan($nowUtc) ? $toUtc : $nowUtc;
+
+            if ($rawStart->lessThan($rawEnd)) {
+                $rawResult = $this->fetchRawRange($device, $feedsUrl, $readApiKey, $rawStart, $rawEnd, $timeout, $httpOptions, $now);
+                if ($rawResult['hadError']) {
+                    $hadError = true;
+                }
+            }
+        }
+
+        Cache::put(
+            $cacheKey,
+            true,
+            now()->addMinutes($hadError ? 5 : 360)
+        );
+    }
+
+    private function historicalCoverageCacheKey(Device $device): string
+    {
+        return "thingspeak:history_hydrated:v2:{$device->id}";
+    }
+
+    /**
+     * Ensure the device has 30-day historical telemetry coverage for Monthly, Weekly, and Daily charts.
+     * Detects and fills internal gaps using 1-day daily-average chunks (beyond 7 days), 24-hour
+     * hourly-average chunks (within 7 days), and raw feeds (last 24 hours), avoiding ThingSpeak's
+     * 8,000 raw-entry cap and retrying transient failures.
+     */
+    public function ensureHistoricalCoverage(Device $device): void
+    {
+        if (empty($device->thingspeak_channel_id)) {
+            return;
+        }
+
+        $cacheKey = $this->historicalCoverageCacheKey($device);
+        if (Cache::has($cacheKey)) {
+            return;
+        }
+
+        $nowUtc = CarbonImmutable::now('UTC');
+        $thirtyDaysStart = $nowUtc->startOfDay()->subDays(30);
+        $sevenDaysAgo = $nowUtc->subDays(7);
+        $sevenDaysStartDay = $sevenDaysAgo->startOfDay();
+        $oneDayAgo = $nowUtc->subDay();
+
+        $coveredDays = [];
+        $coveredSixHourSlots = [];
+        $coveredHours = [];
+
+        foreach (
+            $device->readings()
+                ->where('recorded_at', '>=', $thirtyDaysStart->format('Y-m-d H:i:s'))
+                ->select('recorded_at')
+                ->cursor() as $reading
+        ) {
+            $ts = CarbonImmutable::instance($reading->recorded_at)->utc();
+            $dayKey = $ts->format('Y-m-d');
+            $coveredDays[$dayKey] = true;
+
+            $slotHour = sprintf('%02d', intdiv($ts->hour, 6) * 6);
+            $coveredSixHourSlots["{$dayKey} {$slotHour}"] = true;
+            $coveredHours[$ts->format('Y-m-d H')] = true;
+        }
+
+        $baseUrl = rtrim((string) config('services.thingspeak.base_url', 'https://api.thingspeak.com'), '/');
+        $feedsUrl = "{$baseUrl}/channels/{$device->thingspeak_channel_id}/feeds.json";
+        $readApiKey = $this->resolveReadApiKey($device);
+        $timeout = max(12, (int) config('aeromonitor.http_timeout', 8));
+        $httpOptions = TalkBackService::httpOptions();
+        $now = now();
+        $hadApiError = false;
+        $channelCreatedAt = null;
 
         try {
-            $thirtyDaysAgo = $nowUtc->subDays(30);
-            $sevenDaysAgo = $nowUtc->subDays(7);
-            $oneDayAgo = $nowUtc->subDay();
-
-            // 1. Fetch daily averages for [now-30d, now-7d] in a single request.
-            $dailyEnd = $minUtc !== null && $minUtc->lessThan($sevenDaysAgo)
-                ? $minUtc->subSecond()
-                : $sevenDaysAgo->subSecond();
-
-            if ($thirtyDaysAgo->lessThan($dailyEnd)) {
-                $dailyQuery = [
-                    'average' => 'daily',
-                    'start' => $thirtyDaysAgo->format('Y-m-d\TH:i:s\Z'),
-                    'end' => $dailyEnd->format('Y-m-d\TH:i:s\Z'),
-                    'results' => 8000,
-                ];
-                if ($readApiKey !== null) {
-                    $dailyQuery['api_key'] = $readApiKey;
+            // 1. Monthly coverage: 1-day daily-average chunks for missing UTC days in [thirtyDaysStart, sevenDaysStartDay).
+            $dailyChunks = [];
+            $dayCursor = $thirtyDaysStart;
+            while ($dayCursor->lessThan($sevenDaysStartDay)) {
+                if (! isset($coveredDays[$dayCursor->format('Y-m-d')])) {
+                    $dailyChunks[] = [
+                        'start' => $dayCursor->format('Y-m-d\TH:i:s\Z'),
+                        'end' => $dayCursor->endOfDay()->format('Y-m-d\TH:i:s\Z'),
+                    ];
                 }
-
-                $dailyResponse = Http::timeout($timeout)
-                    ->withOptions($httpOptions)
-                    ->get($feedsUrl, $dailyQuery);
-
-                if (! $dailyResponse->successful()) {
-                    Cache::put($cacheKey, true, now()->addMinutes(2));
-
-                    return;
-                }
-
-                $dailyFeeds = $dailyResponse->json('feeds', []);
-                $dailyMeta = is_array($dailyResponse->json('channel', [])) ? $dailyResponse->json('channel', []) : [];
-                if (is_array($dailyFeeds) && $dailyFeeds !== []) {
-                    $parsed = $this->parseFeedRows($device, $dailyFeeds, $now, true, $dailyMeta);
-                    $this->upsertReadings($parsed['rows']);
-                }
+                $dayCursor = $dayCursor->addDay();
             }
 
-            // 2. If 7-day coverage is still missing, fetch 36-hour chunks with hourly averages (average=60).
-            if ($minUtc === null || $minUtc->greaterThan($sevenDaysAgo->addHours(2))) {
-                $hourlyEndLimit = $minUtc !== null && $minUtc->lessThan($oneDayAgo)
-                    ? $minUtc->subSecond()
-                    : $oneDayAgo;
+            if ($dailyChunks !== []) {
+                $dailyResult = $this->fetchPooledFeedChunks(
+                    device: $device,
+                    feedsUrl: $feedsUrl,
+                    readApiKey: $readApiKey,
+                    chunks: array_reverse($dailyChunks),
+                    average: 'daily',
+                    timeout: $timeout,
+                    httpOptions: $httpOptions,
+                    now: $now,
+                    batchSize: 4
+                );
+                if ($dailyResult['hadError']) {
+                    $hadApiError = true;
+                }
+                $channelCreatedAt = $dailyResult['channelCreatedAt'];
+            }
 
-                $chunks = [];
-                $cursor = $sevenDaysAgo;
-                while ($cursor->lessThan($hourlyEndLimit)) {
-                    $chunkEnd = $cursor->addHours(36);
-                    if ($chunkEnd->greaterThan($hourlyEndLimit)) {
-                        $chunkEnd = $hourlyEndLimit;
+            // 2. Weekly coverage: 24-hour hourly-average chunks for windows missing any 6-hour UTC slot in [sevenDaysStartDay, oneDayAgo].
+            $hourlyChunks = [];
+            $weeklyCursor = $sevenDaysStartDay;
+            while ($weeklyCursor->lessThan($oneDayAgo)) {
+                $chunkEnd = $weeklyCursor->addHours(24);
+                if ($chunkEnd->greaterThan($oneDayAgo)) {
+                    $chunkEnd = $oneDayAgo;
+                }
+
+                $hasMissingSlot = false;
+                $slotCursor = $weeklyCursor->setTime(intdiv($weeklyCursor->hour, 6) * 6, 0, 0);
+                while ($slotCursor->lessThanOrEqualTo($chunkEnd)) {
+                    $slotKey = $slotCursor->format('Y-m-d').sprintf(' %02d', intdiv($slotCursor->hour, 6) * 6);
+                    if (! isset($coveredSixHourSlots[$slotKey])) {
+                        $hasMissingSlot = true;
+                        break;
                     }
+                    $slotCursor = $slotCursor->addHours(6);
+                }
 
-                    $chunks[] = [
-                        'start' => $cursor->format('Y-m-d\TH:i:s\Z'),
+                if ($hasMissingSlot) {
+                    $hourlyChunks[] = [
+                        'start' => $weeklyCursor->format('Y-m-d\TH:i:s\Z'),
                         'end' => $chunkEnd->format('Y-m-d\TH:i:s\Z'),
                     ];
-                    $cursor = $chunkEnd->addSecond();
                 }
 
-                if ($chunks !== []) {
-                    $responses = Http::pool(function (Pool $pool) use ($chunks, $readApiKey, $feedsUrl, $timeout, $httpOptions): array {
-                        $requests = [];
-                        foreach ($chunks as $idx => $chunk) {
-                            $query = [
-                                'average' => 60,
-                                'start' => $chunk['start'],
-                                'end' => $chunk['end'],
-                                'results' => 8000,
-                            ];
-                            if ($readApiKey !== null) {
-                                $query['api_key'] = $readApiKey;
-                            }
+                $weeklyCursor = $chunkEnd->addSecond();
+            }
 
-                            $requests[] = $pool->as((string) $idx)
-                                ->timeout($timeout)
-                                ->withOptions($httpOptions)
-                                ->get($feedsUrl, $query);
-                        }
+            if ($hourlyChunks !== []) {
+                $hourlyResult = $this->fetchPooledFeedChunks(
+                    device: $device,
+                    feedsUrl: $feedsUrl,
+                    readApiKey: $readApiKey,
+                    chunks: array_reverse($hourlyChunks),
+                    average: 60,
+                    timeout: $timeout,
+                    httpOptions: $httpOptions,
+                    now: $now,
+                    batchSize: 4,
+                    channelCreatedAt: $channelCreatedAt
+                );
+                if ($hourlyResult['hadError']) {
+                    $hadApiError = true;
+                }
+                $channelCreatedAt ??= $hourlyResult['channelCreatedAt'];
+            }
 
-                        return $requests;
-                    });
+            // 3. Daily / recent coverage: fill any missing completed UTC hours in the last 24h via raw feeds.
+            $missingRawStart = null;
+            $missingRawEnd = null;
+            $hourCursor = $oneDayAgo->startOfHour();
+            $lastCompletedHour = $nowUtc->subHour()->startOfHour();
 
-                    foreach ($chunks as $idx => $chunk) {
-                        $response = $responses[(string) $idx] ?? null;
-                        if (! $response instanceof Response || ! $response->successful()) {
-                            continue;
-                        }
+            while ($hourCursor->lessThanOrEqualTo($lastCompletedHour)) {
+                if (! isset($coveredHours[$hourCursor->format('Y-m-d H')])) {
+                    $missingRawStart ??= $hourCursor;
+                    $missingRawEnd = $hourCursor->endOfHour();
+                }
+                $hourCursor = $hourCursor->addHour();
+            }
 
-                        $feeds = $response->json('feeds', []);
-                        $meta = is_array($response->json('channel', [])) ? $response->json('channel', []) : [];
-                        if (is_array($feeds) && $feeds !== []) {
-                            $parsed = $this->parseFeedRows($device, $feeds, $now, true, $meta);
-                            $this->upsertReadings($parsed['rows']);
-                        }
+            if ($missingRawStart !== null && $missingRawEnd !== null) {
+                if ($missingRawStart->lessThan($oneDayAgo)) {
+                    $missingRawStart = $oneDayAgo;
+                }
+                if ($channelCreatedAt !== null && $channelCreatedAt->greaterThan($missingRawStart)) {
+                    $missingRawStart = $channelCreatedAt;
+                }
+                if ($missingRawEnd->greaterThan($nowUtc)) {
+                    $missingRawEnd = $nowUtc;
+                }
+
+                if ($missingRawStart->lessThan($missingRawEnd)) {
+                    $rawResult = $this->fetchRawRange(
+                        device: $device,
+                        feedsUrl: $feedsUrl,
+                        readApiKey: $readApiKey,
+                        startUtc: $missingRawStart,
+                        endUtc: $missingRawEnd,
+                        timeout: $timeout,
+                        httpOptions: $httpOptions,
+                        now: $now
+                    );
+                    if ($rawResult['hadError']) {
+                        $hadApiError = true;
                     }
                 }
             }
 
-            // 3. Ensure last 24h raw readings are filled if the earliest row is newer than 23h ago.
-            if ($minUtc === null || $minUtc->greaterThan($nowUtc->subHours(23))) {
-                $rawEnd = $minUtc !== null && $minUtc->lessThan($nowUtc)
-                    ? $minUtc->subSecond()
-                    : $nowUtc;
-
-                if ($oneDayAgo->lessThan($rawEnd)) {
-                    $rawQuery = [
-                        'start' => $oneDayAgo->format('Y-m-d\TH:i:s\Z'),
-                        'end' => $rawEnd->format('Y-m-d\TH:i:s\Z'),
-                        'results' => 8000,
-                    ];
-                    if ($readApiKey !== null) {
-                        $rawQuery['api_key'] = $readApiKey;
-                    }
-
-                    $rawResponse = Http::timeout($timeout)
-                        ->withOptions($httpOptions)
-                        ->get($feedsUrl, $rawQuery);
-
-                    if ($rawResponse->successful()) {
-                        $rawFeeds = $rawResponse->json('feeds', []);
-                        $rawMeta = is_array($rawResponse->json('channel', [])) ? $rawResponse->json('channel', []) : [];
-                        if (is_array($rawFeeds) && $rawFeeds !== []) {
-                            $parsed = $this->parseFeedRows($device, $rawFeeds, $now, false, $rawMeta);
-                            $this->upsertReadings($parsed['rows']);
-                        }
-                    }
-                }
-            }
-
-            Cache::put($cacheKey, true, now()->addHours(6));
+            Cache::put($cacheKey, true, $hadApiError ? now()->addMinutes(2) : now()->addHours(6));
         } catch (Throwable $exception) {
             Log::warning('ThingSpeak historical hydration failed.', [
                 'device_id' => $device->id,
@@ -1162,6 +1261,215 @@ class SensorDataService
 
             Cache::put($cacheKey, true, now()->addMinutes(2));
         }
+    }
+
+    /**
+     * Fetch averaged ThingSpeak chunks in bounded pools with per-chunk retry and channel creation pruning.
+     *
+     * @param  list<array{start: string, end: string}>  $chunks
+     * @param  array<string, mixed>  $httpOptions
+     * @return array{synced: int, hadError: bool, maxRecordedAt: ?CarbonImmutable, channelCreatedAt: ?CarbonImmutable}
+     */
+    private function fetchPooledFeedChunks(
+        Device $device,
+        string $feedsUrl,
+        ?string $readApiKey,
+        array $chunks,
+        string|int $average,
+        int $timeout,
+        array $httpOptions,
+        mixed $now,
+        int $batchSize = 4,
+        ?CarbonImmutable $channelCreatedAt = null
+    ): array {
+        $synced = 0;
+        $hadError = false;
+        $maxRecordedAt = null;
+
+        foreach (array_chunk($chunks, max(1, $batchSize)) as $batch) {
+            $filteredBatch = array_values(array_filter(
+                $batch,
+                function (array $chunk) use ($channelCreatedAt): bool {
+                    if ($channelCreatedAt === null) {
+                        return true;
+                    }
+
+                    return ! CarbonImmutable::parse($chunk['end'], 'UTC')->lessThan($channelCreatedAt);
+                }
+            ));
+
+            if ($filteredBatch === []) {
+                continue;
+            }
+
+            $responses = [];
+            try {
+                $responses = Http::pool(function (Pool $pool) use ($filteredBatch, $readApiKey, $feedsUrl, $average, $timeout, $httpOptions): array {
+                    $requests = [];
+                    foreach ($filteredBatch as $idx => $chunk) {
+                        $query = [
+                            'average' => $average,
+                            'start' => $chunk['start'],
+                            'end' => $chunk['end'],
+                            'results' => 8000,
+                        ];
+                        if ($readApiKey !== null) {
+                            $query['api_key'] = $readApiKey;
+                        }
+
+                        $requests[] = $pool->as((string) $idx)
+                            ->timeout($timeout)
+                            ->withOptions($httpOptions)
+                            ->get($feedsUrl, $query);
+                    }
+
+                    return $requests;
+                });
+            } catch (Throwable $exception) {
+                Log::warning('ThingSpeak pooled hydration batch failed, falling back to sequential retries.', [
+                    'device_id' => $device->id,
+                    'error' => $exception->getMessage(),
+                ]);
+                $responses = [];
+            }
+
+            foreach ($filteredBatch as $idx => $chunk) {
+                $response = $responses[(string) $idx] ?? null;
+
+                if (! $response instanceof Response || ! $response->successful()) {
+                    $query = [
+                        'average' => $average,
+                        'start' => $chunk['start'],
+                        'end' => $chunk['end'],
+                        'results' => 8000,
+                    ];
+                    if ($readApiKey !== null) {
+                        $query['api_key'] = $readApiKey;
+                    }
+
+                    try {
+                        $response = Http::timeout($timeout)
+                            ->retry(2, 500, throw: false)
+                            ->withOptions($httpOptions)
+                            ->get($feedsUrl, $query);
+                    } catch (Throwable $exception) {
+                        Log::warning('ThingSpeak hydration chunk retry threw exception.', [
+                            'device_id' => $device->id,
+                            'start' => $chunk['start'],
+                            'end' => $chunk['end'],
+                            'error' => $exception->getMessage(),
+                        ]);
+                        $hadError = true;
+
+                        continue;
+                    }
+                }
+
+                if (! $response instanceof Response || ! $response->successful()) {
+                    Log::warning('ThingSpeak hydration chunk failed after retries.', [
+                        'device_id' => $device->id,
+                        'start' => $chunk['start'],
+                        'end' => $chunk['end'],
+                        'status_code' => $response instanceof Response ? $response->status() : null,
+                    ]);
+                    $hadError = true;
+
+                    continue;
+                }
+
+                $meta = $response->json('channel', []);
+                $meta = is_array($meta) ? $meta : [];
+                $createdAt = $meta['created_at'] ?? null;
+                if ($channelCreatedAt === null && is_string($createdAt) && $createdAt !== '') {
+                    $channelCreatedAt = CarbonImmutable::parse($createdAt)->utc();
+                }
+
+                $feeds = $response->json('feeds', []);
+                if (is_array($feeds) && $feeds !== []) {
+                    $parsed = $this->parseFeedRows($device, $feeds, $now, true, $meta);
+                    $this->upsertReadings($parsed['rows']);
+                    $synced += count($parsed['rows']);
+                    $maxRecordedAt = $this->laterTimestamp($maxRecordedAt, $parsed['maxRecordedAt']);
+                }
+            }
+        }
+
+        return [
+            'synced' => $synced,
+            'hadError' => $hadError,
+            'maxRecordedAt' => $maxRecordedAt,
+            'channelCreatedAt' => $channelCreatedAt,
+        ];
+    }
+
+    /**
+     * Fetch raw ThingSpeak feeds for a bounded recent window (up to 2 pages of 8,000 entries).
+     *
+     * @param  array<string, mixed>  $httpOptions
+     * @return array{synced: int, hadError: bool}
+     */
+    private function fetchRawRange(
+        Device $device,
+        string $feedsUrl,
+        ?string $readApiKey,
+        CarbonImmutable $startUtc,
+        CarbonImmutable $endUtc,
+        int $timeout,
+        array $httpOptions,
+        mixed $now
+    ): array {
+        $cursor = $startUtc;
+        $synced = 0;
+
+        for ($page = 0; $page < 2; $page++) {
+            $query = [
+                'start' => $cursor->format('Y-m-d\TH:i:s\Z'),
+                'end' => $endUtc->format('Y-m-d\TH:i:s\Z'),
+                'results' => 8000,
+            ];
+            if ($readApiKey !== null) {
+                $query['api_key'] = $readApiKey;
+            }
+
+            try {
+                $response = Http::timeout($timeout)
+                    ->retry(2, 500, throw: false)
+                    ->withOptions($httpOptions)
+                    ->get($feedsUrl, $query);
+            } catch (Throwable $exception) {
+                Log::warning('ThingSpeak raw range fetch failed.', [
+                    'device_id' => $device->id,
+                    'error' => $exception->getMessage(),
+                ]);
+
+                return ['synced' => $synced, 'hadError' => true];
+            }
+
+            if (! $response->successful()) {
+                return ['synced' => $synced, 'hadError' => true];
+            }
+
+            $feeds = $response->json('feeds', []);
+            $meta = is_array($response->json('channel', [])) ? $response->json('channel', []) : [];
+            if (! is_array($feeds) || $feeds === []) {
+                break;
+            }
+
+            $parsed = $this->parseFeedRows($device, $feeds, $now, false, $meta);
+            $this->upsertReadings($parsed['rows']);
+            $synced += count($parsed['rows']);
+
+            if (count($feeds) < 8000 || $parsed['maxRecordedAt'] === null) {
+                break;
+            }
+
+            $cursor = $parsed['maxRecordedAt']->addSecond();
+            if (! $cursor->lessThan($endUtc)) {
+                break;
+            }
+        }
+
+        return ['synced' => $synced, 'hadError' => false];
     }
 
     /**
@@ -1214,11 +1522,11 @@ class SensorDataService
             $rawSynced = 0;
             $maxRecordedAt = $device->last_seen_at ? CarbonImmutable::instance($device->last_seen_at)->utc() : null;
 
-            // Step 1: Hourly averages in 36-hour chunks (keeps each chunk under ThingSpeak's 8,000 raw entry cap)
+            // Step 1: Hourly averages in 24-hour chunks (keeps each chunk under ThingSpeak's 8,000 raw entry cap even at 15s cadence)
             $chunks = [];
             $chunkStart = $fromUtc;
             while ($chunkStart->lessThan($rawCutoff)) {
-                $chunkEnd = $chunkStart->addHours(36);
+                $chunkEnd = $chunkStart->addHours(24);
                 if ($chunkEnd->greaterThan($rawCutoff)) {
                     $chunkEnd = $rawCutoff;
                 }
@@ -1395,7 +1703,7 @@ class SensorDataService
      *
      * @param  array<int, mixed>  $feeds
      * @param  array<string, mixed>  $channelMeta
-     * @return array{rows: list<array<string, mixed>>, maxRecordedAt: ?CarbonImmutable}
+     * @return array{rows: list<array<string, mixed>>, minRecordedAt: ?CarbonImmutable, maxRecordedAt: ?CarbonImmutable}
      */
     private function parseFeedRows(
         Device $device,
@@ -1405,6 +1713,7 @@ class SensorDataService
         array $channelMeta = []
     ): array {
         $rows = [];
+        $minRecordedAt = null;
         $maxRecordedAt = null;
         foreach ($feeds as $entry) {
             if (! is_array($entry) || empty($entry['created_at'])) {
@@ -1439,6 +1748,10 @@ class SensorDataService
                 'updated_at' => $now,
             ];
 
+            if ($minRecordedAt === null || $recordedAt->lessThan($minRecordedAt)) {
+                $minRecordedAt = $recordedAt;
+            }
+
             if ($maxRecordedAt === null || $recordedAt->greaterThan($maxRecordedAt)) {
                 $maxRecordedAt = $recordedAt;
             }
@@ -1446,6 +1759,7 @@ class SensorDataService
 
         return [
             'rows' => $rows,
+            'minRecordedAt' => $minRecordedAt,
             'maxRecordedAt' => $maxRecordedAt,
         ];
     }

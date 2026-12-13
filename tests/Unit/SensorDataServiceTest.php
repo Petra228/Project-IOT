@@ -3,7 +3,9 @@
 use App\Models\Device;
 use App\Models\TelemetryReading;
 use App\Services\SensorDataService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 it('maps ThingSpeak field3 directly to the air-quality index', function (): void {
@@ -180,4 +182,176 @@ it('performs hybrid backfill of hourly averages and recent raw readings without 
     expect($result)->toBe(['hourlySynced' => 1, 'rawSynced' => 1, 'apiError' => false])
         ->and($device->readings()->count())->toBe(2)
         ->and($device->fresh()->last_evaluated_at)->not->toBeNull();
+});
+
+it('heals internal multi-day gaps in 30-day historical coverage using 1-day chunks without refetching covered days', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-12-14 03:00:00', 'UTC'));
+    $nowUtc = CarbonImmutable::now('UTC');
+    $coveredOldDay = $nowUtc->startOfDay()->subDays(29);
+    $channelCreatedAt = $nowUtc->startOfDay()->subDays(35)->format('Y-m-d\TH:i:s\Z');
+
+    $device = Device::factory()->create([
+        'thingspeak_channel_id' => '999004',
+        'last_seen_at' => $nowUtc,
+    ]);
+
+    // Seed an old reading on day -29 (trapping naive min(recorded_at) <= now-29d checks)
+    // and a reading today, leaving days -28..-1 completely blank.
+    TelemetryReading::factory()->create([
+        'device_id' => $device->id,
+        'recorded_at' => $coveredOldDay->addHours(12),
+        'temperature' => 24.0,
+    ]);
+    TelemetryReading::factory()->create([
+        'device_id' => $device->id,
+        'recorded_at' => $nowUtc->subMinutes(5),
+        'temperature' => 26.0,
+    ]);
+
+    $dailyRequests = [];
+    $hourlyRequests = [];
+
+    Http::fake(function (Request $request) use ($channelCreatedAt, &$dailyRequests, &$hourlyRequests) {
+        $data = $request->data();
+        $average = $data['average'] ?? null;
+        $start = CarbonImmutable::parse((string) $data['start'], 'UTC');
+        $end = CarbonImmutable::parse((string) $data['end'], 'UTC');
+
+        if ($average === 'daily') {
+            $dailyRequests[] = [$start, $end];
+
+            return Http::response([
+                'channel' => ['created_at' => $channelCreatedAt],
+                'feeds' => [[
+                    'created_at' => $start->addHours(12)->format('Y-m-d\TH:i:s\Z'),
+                    'field1' => '25.5',
+                    'field2' => '60',
+                    'field3' => '110',
+                    'field4' => '410',
+                ]],
+            ], 200);
+        }
+
+        if ($average === 60 || $average === '60') {
+            $hourlyRequests[] = [$start, $end];
+
+            return Http::response([
+                'channel' => ['created_at' => $channelCreatedAt],
+                'feeds' => [[
+                    'created_at' => $start->addHours(6)->format('Y-m-d\TH:i:s\Z'),
+                    'field1' => '27.0',
+                    'field2' => '62',
+                    'field3' => '125',
+                    'field4' => '430',
+                ]],
+            ], 200);
+        }
+
+        return Http::response([
+            'channel' => ['created_at' => $channelCreatedAt],
+            'feeds' => [[
+                'created_at' => $start->addMinutes(30)->format('Y-m-d\TH:i:s\Z'),
+                'field1' => '28.0',
+                'field2' => '64',
+                'field3' => '130',
+                'field4' => '440',
+            ]],
+        ], 200);
+    });
+
+    app(SensorDataService::class)->ensureHistoricalCoverage($device);
+
+    expect($dailyRequests)->not->toBeEmpty()
+        ->and($hourlyRequests)->not->toBeEmpty();
+
+    foreach ($dailyRequests as [$start, $end]) {
+        expect($start->diffInSeconds($end))->toBeLessThanOrEqual(86400)
+            ->and($start->format('Y-m-d'))->not->toBe($coveredOldDay->format('Y-m-d'));
+    }
+
+    foreach ($hourlyRequests as [$start, $end]) {
+        expect($start->diffInSeconds($end))->toBeLessThanOrEqual(86400);
+    }
+
+    // Internal gap days (e.g., 15 days ago and 3 days ago) should now be populated.
+    expect($device->readings()->whereDate('recorded_at', $nowUtc->subDays(15)->format('Y-m-d'))->exists())->toBeTrue()
+        ->and($device->readings()->whereDate('recorded_at', $nowUtc->subDays(3)->format('Y-m-d'))->exists())->toBeTrue();
+});
+
+it('retries failed historical hydration chunks on transient errors', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-12-14 03:00:00', 'UTC'));
+    $nowUtc = CarbonImmutable::now('UTC');
+    $channelCreatedAt = $nowUtc->startOfDay()->subDays(30)->format('Y-m-d\TH:i:s\Z');
+
+    $device1 = Device::factory()->create(['thingspeak_channel_id' => '999005']);
+    $transientTargetDay = $nowUtc->startOfDay()->subDays(10)->format('Y-m-d');
+    $attemptsByDay = [];
+
+    Http::fake(function (Request $request) use ($channelCreatedAt, $transientTargetDay, &$attemptsByDay) {
+        $data = $request->data();
+        $start = CarbonImmutable::parse((string) $data['start'], 'UTC');
+        $dayKey = $start->format('Y-m-d');
+        $attemptsByDay[$dayKey] = ($attemptsByDay[$dayKey] ?? 0) + 1;
+
+        if (($data['average'] ?? null) === 'daily' && $dayKey === $transientTargetDay && $attemptsByDay[$dayKey] === 1) {
+            return Http::response('Temporarily Unavailable', 503);
+        }
+
+        return Http::response([
+            'channel' => ['created_at' => $channelCreatedAt],
+            'feeds' => [[
+                'created_at' => $start->addHours(12)->format('Y-m-d\TH:i:s\Z'),
+                'field1' => '25.0',
+                'field2' => '55',
+                'field3' => '100',
+            ]],
+        ], 200);
+    });
+
+    app(SensorDataService::class)->ensureHistoricalCoverage($device1);
+
+    expect($attemptsByDay[$transientTargetDay])->toBeGreaterThanOrEqual(2)
+        ->and($device1->readings()->whereDate('recorded_at', $transientTargetDay)->exists())->toBeTrue();
+});
+
+it('uses a short cooldown when a historical hydration chunk remains unavailable', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-12-14 03:00:00', 'UTC'));
+    $nowUtc = CarbonImmutable::now('UTC');
+    $channelCreatedAt = $nowUtc->startOfDay()->subDays(30)->format('Y-m-d\TH:i:s\Z');
+
+    $device2 = Device::factory()->create(['thingspeak_channel_id' => '999006']);
+    $failingDay = $nowUtc->startOfDay()->subDays(12)->format('Y-m-d');
+    $failPhase = true;
+
+    Http::fake(function (Request $request) use ($channelCreatedAt, $failingDay, &$failPhase) {
+        $data = $request->data();
+        $start = CarbonImmutable::parse((string) $data['start'], 'UTC');
+        $dayKey = $start->format('Y-m-d');
+
+        if ($failPhase && ($data['average'] ?? null) === 'daily' && $dayKey === $failingDay) {
+            return Http::response('Gateway Timeout', 504);
+        }
+
+        return Http::response([
+            'channel' => ['created_at' => $channelCreatedAt],
+            'feeds' => [[
+                'created_at' => $start->addHours(12)->format('Y-m-d\TH:i:s\Z'),
+                'field1' => '25.0',
+                'field2' => '55',
+                'field3' => '100',
+            ]],
+        ], 200);
+    });
+
+    $service = app(SensorDataService::class);
+    $service->ensureHistoricalCoverage($device2);
+    expect($device2->readings()->whereDate('recorded_at', $failingDay)->exists())->toBeFalse()
+        ->and(Cache::has("thingspeak:history_hydrated:v2:{$device2->id}"))->toBeTrue();
+
+    // After 3 minutes the short cooldown expires and re-hydration heals the missed day.
+    $failPhase = false;
+    $this->travel(3)->minutes();
+    $service->ensureHistoricalCoverage($device2);
+
+    expect($device2->readings()->whereDate('recorded_at', $failingDay)->exists())->toBeTrue();
 });
