@@ -36,3 +36,32 @@ it('renders all 5 operator pages for an authenticated user with devices', functi
     $this->actingAs($user)->get('/devices')->assertOk()->assertSee('Device Summary');
     $this->actingAs($user)->get('/settings')->assertOk()->assertSee('Location Name');
 });
+
+it('allows guests read-only access to dashboard, history, and alerts only', function (): void {
+    config()->set('aeromonitor.public_read', true);
+    Http::fake([
+        'https://api.thingspeak.com/*' => Http::response(['feeds' => []], 200),
+    ]);
+
+    $device = Device::factory()->create(['name' => 'Guest Visible Monitor']);
+
+    $this->get('/dashboard')
+        ->assertOk()
+        ->assertSee('Dashboard')
+        ->assertSee('Guest Visible Monitor')
+        ->assertDontSee('>Devices</span>');
+
+    $this->get('/history')
+        ->assertOk()
+        ->assertSee('Historical Data');
+
+    $this->get('/alerts')
+        ->assertOk()
+        ->assertSee('Alerts')
+        ->assertDontSee('New Rule')
+        ->assertDontSee('Save Rule');
+
+    $this->get('/devices')->assertRedirect('/login');
+    $this->post('/alert-rules', ['metric' => 'humidity', 'operator' => 'gt', 'threshold' => 80])
+        ->assertRedirect('/login');
+});

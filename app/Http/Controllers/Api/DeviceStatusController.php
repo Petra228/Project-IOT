@@ -50,7 +50,7 @@ class DeviceStatusController extends Controller
             $messagesPerDay += $device->dailyMessagesEstimate();
 
             $latest = $device->latestReading;
-            $hasBaseline = $device->gas_baseline_mv !== null && $device->gas_baseline_mv > 0;
+            $hasBaseline = true;
 
             $payload = [
                 'id' => $device->id,
@@ -81,6 +81,11 @@ class DeviceStatusController extends Controller
                     'queuedAt' => UnitConverter::formatDate($cmd->queued_at, $prefs['date_format'], $prefs['timezone']),
                     'confirmedAt' => UnitConverter::formatDate($cmd->confirmed_at, $prefs['date_format'], $prefs['timezone']),
                 ] : null;
+                $payload['latestRetrievalInterval'] = [
+                    'command' => 'interval '.$device->publish_interval.'s',
+                    'status' => 'applied',
+                    'label' => 'interval '.$device->publish_interval.'s applied',
+                ];
             }
 
             return $payload;

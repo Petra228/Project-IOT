@@ -46,6 +46,10 @@ class DeviceCommand extends Model
             return 'interval';
         }
 
+        if (str_starts_with($this->command, 'BASELINE_')) {
+            return 'baseline';
+        }
+
         return 'restart';
     }
 
@@ -58,15 +62,26 @@ class DeviceCommand extends Model
         return (int) substr($this->command, strlen('INTERVAL_'));
     }
 
+    public function baselineValue(): ?int
+    {
+        if (! str_starts_with($this->command, 'BASELINE_')) {
+            return null;
+        }
+
+        return (int) substr($this->command, strlen('BASELINE_'));
+    }
+
     public function humanLabel(): string
     {
-        $base = str_starts_with($this->command, 'INTERVAL_')
-            ? 'Interval '.$this->intervalValue().' s'
-            : 'Restart';
+        $base = match (true) {
+            str_starts_with($this->command, 'INTERVAL_') => 'interval '.$this->intervalValue().' s',
+            str_starts_with($this->command, 'BASELINE_') => 'MQ-135 baseline '.$this->baselineValue(),
+            default => 'Restart',
+        };
 
         return match ($this->status) {
             'queued' => $base.' queued '.$this->queued_at?->diffForHumans(),
-            'confirmed' => $base.' confirmed',
+            'confirmed' => str_starts_with($this->command, 'INTERVAL_') ? $base.' applied' : $base.' confirmed',
             'expired' => $base.' expired',
             'superseded' => $base.' superseded',
             'failed' => $base.' failed',

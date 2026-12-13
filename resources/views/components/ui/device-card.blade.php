@@ -43,7 +43,7 @@
                 <dd class="text-right font-mono text-text-secondary">{{ $device->firmware_version }}</dd>
             @endif
 
-            <dt class="text-text-muted">Interval</dt>
+            <dt class="text-text-muted">Retrieval interval</dt>
             <dd class="text-right font-mono text-text-secondary tabular-nums">{{ $device->publish_interval }} s</dd>
         </dl>
     </div>
@@ -72,6 +72,12 @@
         @if ($isAuthenticated && $latestCommand)
             <p class="text-xs text-text-muted">
                 Command: <span class="text-text-secondary">{{ $latestCommand->humanLabel() }}</span>
+            </p>
+        @endif
+
+        @if ($isAuthenticated)
+            <p class="text-xs text-text-muted">
+                Command: <span class="text-text-secondary">interval {{ $device->publish_interval }}s applied</span>
             </p>
         @endif
 

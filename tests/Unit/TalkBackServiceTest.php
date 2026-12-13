@@ -13,6 +13,9 @@ it('rejects unsupported TalkBack commands such as RECONNECT', function (): void 
     expect($service->isValidCommand('RESTART'))->toBeTrue()
         ->and($service->isValidCommand('INTERVAL_120'))->toBeTrue()
         ->and($service->isValidCommand('INTERVAL_10'))->toBeFalse()
+        ->and($service->isValidCommand('BASELINE_380'))->toBeTrue()
+        ->and($service->isValidCommand('BASELINE_49'))->toBeFalse()
+        ->and($service->isValidCommand('BASELINE_2001'))->toBeFalse()
         ->and($service->isValidCommand('RECONNECT'))->toBeFalse();
 
     expect(fn () => $service->queueCommand($device, 'RECONNECT'))

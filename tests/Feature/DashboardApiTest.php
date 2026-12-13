@@ -29,8 +29,8 @@ it('returns dashboard overview JSON with apiError fallback on upstream outage', 
         'uptime_seconds' => 600,
     ]);
 
-    $this->actingAs($user)
-        ->getJson("/api/devices/{$device->id}/overview?range=unknown_value")
+    $response = $this->actingAs($user)
+        ->getJson("/api/devices/{$device->id}/overview?range=unknown_value&calibration=1")
         ->assertOk()
         ->assertJson([
             'temperature' => 25,
@@ -43,9 +43,13 @@ it('returns dashboard overview JSON with apiError fallback on upstream outage', 
                 'gasUnit' => 'index',
             ],
         ]);
+
+    expect($response->json('gasRecordedAt'))->not->toBeNull()
+        ->and($response->json('calibrationReadings.0.gasStatus'))->toBe('Good')
+        ->and($response->json('calibrationReadings.0.gasMv'))->toBe(450);
 });
 
-it('plots raw mV on uncalibrated devices', function (): void {
+it('plots the firmware-calculated gas index regardless of legacy baseline fields', function (): void {
     $user = User::factory()->create();
     $device = Device::factory()->uncalibrated()->create([
         'last_synced_at' => now(),
@@ -56,16 +60,55 @@ it('plots raw mV on uncalibrated devices', function (): void {
         'device_id' => $device->id,
         'recorded_at' => now()->subMinutes(5),
         'gas_mv' => 380.0,
-        'gas_index' => null,
+        'gas_index' => 100,
     ]);
 
-    $this->actingAs($user)
+    $response = $this->actingAs($user)
         ->getJson("/api/devices/{$device->id}/overview?range=live")
         ->assertOk()
-        ->assertJsonPath('gasIndex', null)
-        ->assertJsonPath('gasMv', 380)
-        ->assertJsonPath('status.gas.label', 'Uncalibrated')
-        ->assertJsonPath('series.gasUnit', 'mv');
+        ->assertJsonPath('gasIndex', 100)
+        ->assertJsonPath('status.gas.label', 'Good')
+        ->assertJsonPath('series.gasUnit', 'index');
+
+    expect($response->json('series.labels.0'))->toMatch('/^\d{2}:\d{2}:\d{2}$/')
+        ->and($response->json('series.timestamps.0'))->toMatch('/\d{2}:\d{2}:\d{2}$/')
+        ->and($response->json('series.isoTimestamps.0'))->not->toBeNull();
+});
+
+it('filters live chart points by the configured retrieval interval', function (): void {
+    $this->travelTo('2026-01-01 01:00:00');
+
+    $user = User::factory()->create();
+    $device = Device::factory()->create([
+        'publish_interval' => 60,
+        'last_synced_at' => now(),
+        'last_seen_at' => now(),
+    ]);
+
+    foreach ([
+        '2026-01-01 00:25:15',
+        '2026-01-01 00:25:45',
+        '2026-01-01 00:26:14',
+        '2026-01-01 00:26:15',
+        '2026-01-01 00:27:30',
+    ] as $index => $recordedAt) {
+        TelemetryReading::factory()->create([
+            'device_id' => $device->id,
+            'recorded_at' => $recordedAt,
+            'temperature' => 25 + $index,
+            'humidity' => 50 + $index,
+            'gas_index' => 100 + $index,
+        ]);
+    }
+
+    $response = $this->actingAs($user)
+        ->getJson("/api/devices/{$device->id}/overview?range=live")
+        ->assertOk();
+
+    expect($response->json('series.timestamps'))->toHaveCount(3)
+        ->and($response->json('series.timestamps.0'))->toEndWith(':25:15')
+        ->and($response->json('series.timestamps.1'))->toEndWith(':26:15')
+        ->and($response->json('series.timestamps.2'))->toEndWith(':27:30');
 });
 
 it('returns distinct time-windowed series for 1d, 3d, 7d, and 30d ranges', function (): void {

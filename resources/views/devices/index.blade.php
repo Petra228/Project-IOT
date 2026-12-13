@@ -107,7 +107,7 @@
                                 <x-ui.alert-banner
                                     tone="warn"
                                     title="Budget exceeded"
-                                    message="Increase device publish intervals to stay within the 8,200 messages/day free-tier limit."
+                                    message="Increase the ThingSpeak retrieval intervals to stay within the 8,200 requests/day free-tier limit."
                                 />
                             </div>
                         @endif
@@ -153,11 +153,11 @@
                             id="add-interval"
                             name="publish_interval"
                             type="number"
-                            label="Publish Interval (seconds)"
+                            label="ThingSpeak Retrieval Interval (seconds)"
                             value="60"
                             min="20"
                             max="3600"
-                            hint="Allowed 20–3600 seconds (default 60 s)."
+                            hint="How often the website retrieves this device's ThingSpeak data. Allowed 20–3600 seconds (default 60 s)."
                             required
                         />
 
@@ -170,7 +170,7 @@
             </dialog>
 
             <!-- Device Settings & Calibration Dialog -->
-            <dialog x-ref="settingsDialog" aria-labelledby="device-settings-title" class="w-[calc(100%-2rem)] max-w-lg">
+            <dialog x-ref="settingsDialog" aria-labelledby="device-settings-title" @close="cancelBaselineCalibration()" class="w-[calc(100%-2rem)] max-w-lg">
                 <div class="p-6" x-show="activeSettingsDevice">
                     <div class="flex items-start justify-between gap-4 border-b border-border pb-4">
                         <h1 id="device-settings-title" class="text-lg font-semibold text-text-primary">
@@ -236,7 +236,7 @@
                         </div>
 
                         <div>
-                            <label for="edit-interval" class="mb-1.5 block text-sm font-medium text-text-secondary">Publish Interval (seconds)</label>
+                            <label for="edit-interval" class="mb-1.5 block text-sm font-medium text-text-secondary">ThingSpeak Retrieval Interval (seconds)</label>
                             <div class="mb-2 flex flex-wrap gap-2">
                                 @foreach ([30, 60, 300] as $preset)
                                     <button
@@ -250,27 +250,33 @@
                                 @endforeach
                             </div>
                             <input id="edit-interval" name="publish_interval" type="number" min="20" max="3600" x-model="activeSettingsDevice.publish_interval" required class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary tabular-nums focus:border-accent">
-                            <p class="mt-1 text-xs text-text-muted">Saving a changed interval queues an INTERVAL command via TalkBack.</p>
+                            <p class="mt-1 text-xs text-text-muted">Controls how often the website retrieves this device's data from ThingSpeak.</p>
                         </div>
 
-                        <!-- Calibrate Clean-Air Baseline -->
                         <div class="rounded-[var(--radius-md)] border border-border bg-surface-muted p-4">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                    <h2 class="text-sm font-semibold text-text-primary">MQ-135 Clean-Air Baseline</h2>
-                                    <p class="mt-0.5 text-xs text-text-muted">
-                                        Place the unit in fresh air for 15 minutes; the sensor must have completed burn-in.
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex-1">
+                                    <h2 class="text-sm font-semibold text-text-primary">Automatic MQ-135 Calibration</h2>
+                                    <p class="mt-1 text-xs text-text-muted">
+                                        Place the device outdoors in clean air. It must report Good air quality continuously for 15 minutes.
+                                        Keep this settings window open while readings are collected.
                                     </p>
                                 </div>
-                                <x-ui.button type="button" variant="outline-accent" size="sm" @click="calibrateBaseline()" ::disabled="calibrating">
-                                    <span x-text="calibrating ? 'Calibrating...' : 'Calibrate baseline'"></span>
+                                <x-ui.button type="button" variant="outline-accent" size="sm" @click="startBaselineCalibration()" ::disabled="calibrating">
+                                    <span x-text="calibrating ? 'Calibrating...' : 'Start Calibration'"></span>
                                 </x-ui.button>
+                            </div>
+                            <div x-show="calibrating" x-cloak class="mt-3 flex items-center justify-between gap-3 text-xs text-text-secondary">
+                                <span>Time remaining: <span class="font-mono font-semibold tabular-nums" x-text="calibrationCountdown()"></span></span>
+                                <span>Good readings: <span class="font-mono font-semibold tabular-nums" x-text="calibrationSampleCount"></span></span>
+                                <button type="button" class="font-medium text-status-danger hover:underline" @click="cancelBaselineCalibration()">Cancel</button>
                             </div>
                             <p
                                 x-show="calibrationFeedback"
                                 x-text="calibrationFeedback?.message"
-                                :class="calibrationFeedback?.ok ? 'text-status-ok' : 'text-status-danger'"
+                                :class="calibrationFeedback?.ok ? 'text-status-ok' : 'text-status-warn'"
                                 class="mt-2 text-xs font-medium"
+                                role="status"
                             ></p>
                         </div>
 

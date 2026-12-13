@@ -70,7 +70,7 @@ it('creates an offline alert when the dashboard refreshes after the offline wind
     Notification::assertSentTo($user, AlertTriggered::class);
 });
 
-it('redacts credentials and commands from guests in public read mode', function (): void {
+it('keeps the devices page private and redacts device credentials from guests in public read mode', function (): void {
     config()->set('aeromonitor.public_read', true);
 
     $device = Device::factory()->create([
@@ -86,23 +86,19 @@ it('redacts credentials and commands from guests in public read mode', function 
         'status' => 'queued',
     ]);
 
-    $this->get('/devices')
-        ->assertOk()
-        ->assertDontSee('9876543')
-        ->assertDontSee('SECRET_TS_KEY')
-        ->assertDontSee('55544')
-        ->assertDontSee('SECRET_TB_KEY')
-        ->assertDontSee('ThingSpeak Usage')
-        ->assertDontSee('New Device');
+    $this->get('/devices')->assertRedirect('/login');
 
     $this->getJson('/api/devices')
         ->assertOk()
         ->assertJsonMissingPath('usage')
         ->assertJsonMissingPath('devices.0.latestCommand')
-        ->assertJsonMissing(['thingspeak_channel_id' => '9876543']);
+        ->assertJsonMissing(['thingspeak_channel_id' => '9876543'])
+        ->assertDontSee('SECRET_TS_KEY')
+        ->assertDontSee('55544')
+        ->assertDontSee('SECRET_TB_KEY');
 });
 
-it('queues INTERVAL and RESTART commands and updates session when deleting active device', function (): void {
+it('updates the ThingSpeak retrieval interval without queuing an INTERVAL command', function (): void {
     Http::fake([
         'https://api.thingspeak.com/talkbacks/*/commands.json' => Http::response(['id' => 99], 200),
     ]);
@@ -111,7 +107,7 @@ it('queues INTERVAL and RESTART commands and updates session when deleting activ
     $device1 = Device::factory()->create(['name' => 'Alpha', 'publish_interval' => 60, 'last_seen_at' => now()]);
     $device2 = Device::factory()->create(['name' => 'Beta', 'publish_interval' => 60, 'last_seen_at' => now()->subMinutes(15)]);
 
-    // Updating interval queues INTERVAL_120 without clearing blank write-only keys
+    // Updating the retrieval interval must not clear blank write-only keys or queue a device command
     $this->actingAs($user)
         ->put("/devices/{$device1->id}", [
             'name' => 'Alpha Updated',
@@ -126,11 +122,40 @@ it('queues INTERVAL and RESTART commands and updates session when deleting activ
         ->assertRedirect('/devices');
 
     expect($device1->fresh()->thingspeak_read_api_key)->not->toBeNull()
-        ->and(DeviceCommand::query()->where('device_id', $device1->id)->where('command', 'INTERVAL_120')->exists())->toBeTrue();
+        ->and($device1->fresh()->publish_interval)->toBe(120)
+        ->and(DeviceCommand::query()->where('device_id', $device1->id)->where('command', 'INTERVAL_120')->exists())->toBeFalse();
+
+    $this->get('/devices')
+        ->assertOk()
+        ->assertSee('interval 120s applied');
 
     // Restart online device succeeds, offline device rejected
     $this->actingAs($user)->post("/devices/{$device1->id}/restart")->assertRedirect('/devices')->assertSessionHas('status');
     $this->actingAs($user)->post("/devices/{$device2->id}/restart")->assertRedirect('/devices')->assertSessionHas('error');
+
+    // Setting the MQ-135 clean-air baseline queues a TalkBack BASELINE command
+    $this->actingAs($user)
+        ->postJson("/devices/{$device1->id}/calibrate", ['baseline' => 380])
+        ->assertOk()
+        ->assertJson([
+            'ok' => true,
+            'baseline' => 380,
+        ]);
+
+    expect(DeviceCommand::query()
+        ->where('device_id', $device1->id)
+        ->where('command', 'BASELINE_380')
+        ->exists())->toBeTrue();
+
+    $this->actingAs($user)
+        ->postJson("/devices/{$device1->id}/calibrate", ['baseline' => 2001])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('baseline');
+
+    expect(DeviceCommand::query()
+        ->where('device_id', $device1->id)
+        ->where('command', 'BASELINE_2001')
+        ->exists())->toBeFalse();
 
     // Deleting active device switches session to next device
     $this->actingAs($user)

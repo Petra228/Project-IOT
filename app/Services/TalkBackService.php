@@ -26,6 +26,12 @@ class TalkBackService
             return $seconds >= $min && $seconds <= $max;
         }
 
+        if (preg_match('/^BASELINE_(\d+)$/', $command, $matches) === 1) {
+            $baseline = (int) $matches[1];
+
+            return $baseline >= 50 && $baseline <= 2000;
+        }
+
         return false;
     }
 
@@ -35,7 +41,11 @@ class TalkBackService
             throw new InvalidArgumentException("Unsupported TalkBack command: {$command}");
         }
 
-        $type = str_starts_with($command, 'INTERVAL_') ? 'interval' : 'restart';
+        $type = match (true) {
+            str_starts_with($command, 'INTERVAL_') => 'interval',
+            str_starts_with($command, 'BASELINE_') => 'baseline',
+            default => 'restart',
+        };
 
         $device->commands()
             ->where('status', 'queued')

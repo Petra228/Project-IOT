@@ -1,6 +1,6 @@
 @php
     $tempUnitLabel = $prefs['temperature_unit'] === 'f' ? '°F' : '°C';
-    $gasSubtitleUnit = $activeDevice && $activeDevice->gas_baseline_mv ? 'Gas Index' : 'MQ-135 (mV)';
+    $gasSubtitleUnit = 'Gas Index';
 @endphp
 
 <x-layouts.app title="Dashboard">
@@ -11,7 +11,7 @@
                 deviceId: {{ $activeDevice->id }},
                 tempUnit: {{ Js::from($prefs['temperature_unit']) }},
                 range: {{ Js::from($range) }},
-                pollSeconds: {{ (int) config('aeromonitor.poll_interval_seconds', 15) }},
+                pollSeconds: {{ (int) $activeDevice->publish_interval }},
                 backoffMax: {{ (int) config('aeromonitor.poll_backoff_max_multiplier', 5) }},
                 initialOverview: {{ Js::from($overview) }}
             })"

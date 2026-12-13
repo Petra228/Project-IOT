@@ -4,6 +4,7 @@ import { axisTickStyle, baseChartOptions, GRID_COLOR } from './theme';
 export function createTrendChart(canvas, series, tempUnit = 'c') {
     const gasLabel = series.gasUnit === 'mv' ? 'MQ-135 (mV)' : 'Gas Index';
     const tempLabel = `Temperature (°${tempUnit.toUpperCase()})`;
+    const timestampLabels = Array.from(series.timestamps || []);
 
     return new Chart(canvas, {
         type: 'line',
@@ -48,6 +49,20 @@ export function createTrendChart(canvas, series, tempUnit = 'c') {
         },
         options: {
             ...baseChartOptions(),
+            plugins: {
+                ...baseChartOptions().plugins,
+                tooltip: {
+                    ...baseChartOptions().plugins.tooltip,
+                    callbacks: {
+                        title(items) {
+                            if (!items?.length) {
+                                return '';
+                            }
+                            return timestampLabels[items[0].dataIndex] || items[0].label;
+                        },
+                    },
+                },
+            },
             scales: {
                 x: {
                     grid: {
@@ -98,6 +113,12 @@ export function createTrendChart(canvas, series, tempUnit = 'c') {
 export function updateTrendChart(chart, series, tempUnit = 'c') {
     const gasLabel = series.gasUnit === 'mv' ? 'MQ-135 (mV)' : 'Gas Index';
     chart.data.labels = Array.from(series.labels || []);
+    chart.options.plugins.tooltip.callbacks.title = (items) => {
+        if (!items?.length) {
+            return '';
+        }
+        return (Array.from(series.timestamps || [])[items[0].dataIndex]) || items[0].label;
+    };
     chart.data.datasets[0].label = `Temperature (°${tempUnit.toUpperCase()})`;
     chart.data.datasets[0].data = Array.from(series.temperatures || []);
     chart.data.datasets[1].data = Array.from(series.humidities || []);

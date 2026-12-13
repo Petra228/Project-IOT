@@ -44,7 +44,6 @@ Route::middleware('public_or_auth')->group(function (): void {
     Route::get('/history', HistoryController::class)->name('history.index');
     Route::get('/history/export', HistoryExportController::class)->name('history.export');
     Route::get('/alerts', [AlertController::class, 'index'])->name('alerts.index');
-    Route::get('/devices', [DeviceController::class, 'index'])->name('devices.index');
     Route::post('/devices/{device}/select', DeviceSelectionController::class)->name('devices.select');
 
     // Read-only JSON API
@@ -61,6 +60,7 @@ Route::middleware('auth')->group(function (): void {
     Route::patch('/alert-rules/{alertRule}/toggle', [AlertRuleController::class, 'toggle'])->name('alert-rules.toggle');
     Route::delete('/alert-rules/{alertRule}', [AlertRuleController::class, 'destroy'])->name('alert-rules.destroy');
 
+    Route::get('/devices', [DeviceController::class, 'index'])->name('devices.index');
     Route::post('/devices', [DeviceController::class, 'store'])->name('devices.store');
     Route::put('/devices/{device}', [DeviceController::class, 'update'])->name('devices.update');
     Route::post('/devices/{device}/calibrate', [DeviceController::class, 'calibrate'])->name('devices.calibrate');

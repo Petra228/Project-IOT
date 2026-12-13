@@ -46,8 +46,8 @@ class DeviceSeeder extends Seeder
                 'model' => 'ESP32 + DHT11 + MQ-135',
                 'firmware_version' => '1.0.0',
                 'publish_interval' => 60,
-                'gas_baseline_mv' => 440.0,
-                'calibrated_at' => now()->subDays(5),
+                'gas_baseline_mv' => null,
+                'calibrated_at' => null,
                 'last_seen_at' => now()->subSeconds(30),
                 'last_synced_at' => now()->subSeconds(10),
                 'last_evaluated_at' => now()->subMinutes(1),
@@ -78,7 +78,8 @@ class DeviceSeeder extends Seeder
                 $recordedAt = $now->copy()->subHours($hoursAgo);
                 $temp = 24 + (int) round(sin($hoursAgo / 6) * 3);
                 $hum = 52 + (int) round(cos($hoursAgo / 8) * 8);
-                $gasMv = 440 + (int) round(sin($hoursAgo / 4) * 55 + 40);
+                $gasIndex = 100 + (int) round(sin($hoursAgo / 4) * 25 + 20);
+                $gasMv = 380 + (int) round(sin($hoursAgo / 4) * 55 + 40);
 
                 $rows[] = [
                     'device_id' => $livingRoom->id,
@@ -86,7 +87,7 @@ class DeviceSeeder extends Seeder
                     'temperature' => $temp,
                     'humidity' => $hum,
                     'gas_mv' => $gasMv,
-                    'gas_index' => (int) round($gasMv / 440 * 100),
+                    'gas_index' => $gasIndex,
                     'reported_interval' => 60,
                     'uptime_seconds' => 36000 + $hoursAgo * 10,
                     'created_at' => $now,
@@ -96,6 +97,7 @@ class DeviceSeeder extends Seeder
 
             for ($minutesAgo = 55; $minutesAgo >= 1; $minutesAgo -= 2) {
                 $recordedAt = $now->copy()->subMinutes($minutesAgo);
+                $gasIndex = 100 + ($minutesAgo % 7) * 12;
                 $gasMv = 450 + ($minutesAgo % 7) * 12;
 
                 $rows[] = [
@@ -104,7 +106,7 @@ class DeviceSeeder extends Seeder
                     'temperature' => 25,
                     'humidity' => 54,
                     'gas_mv' => $gasMv,
-                    'gas_index' => (int) round($gasMv / 440 * 100),
+                    'gas_index' => $gasIndex,
                     'reported_interval' => 60,
                     'uptime_seconds' => 86400 - $minutesAgo * 60,
                     'created_at' => $now,

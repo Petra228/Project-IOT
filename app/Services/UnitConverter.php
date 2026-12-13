@@ -44,21 +44,6 @@ class UnitConverter
         return (int) round($humidity);
     }
 
-    public static function computeGasIndex(?float $gasMv, ?float $baselineMv, ?int $uptimeSeconds = null): ?int
-    {
-        if ($gasMv === null || $baselineMv === null || $baselineMv <= 0) {
-            return null;
-        }
-
-        $warmup = (int) config('aeromonitor.warmup_seconds', 180);
-
-        if ($uptimeSeconds !== null && $uptimeSeconds < $warmup) {
-            return null;
-        }
-
-        return (int) round(($gasMv / $baselineMv) * 100);
-    }
-
     /**
      * @return array{label: string, tone: string}
      */
@@ -118,25 +103,15 @@ class UnitConverter
     /**
      * @return array{label: string, tone: string}
      */
-    public static function gasStatus(?int $gasIndex, bool $hasBaseline, ?int $uptimeSeconds = null): array
+    public static function gasStatus(?int $gasIndex): array
     {
-        if (! $hasBaseline) {
-            return ['label' => 'Uncalibrated', 'tone' => 'neutral'];
-        }
-
-        $warmup = (int) config('aeromonitor.warmup_seconds', 180);
-
-        if ($uptimeSeconds !== null && $uptimeSeconds < $warmup) {
-            return ['label' => 'Warming up', 'tone' => 'neutral'];
-        }
-
         if ($gasIndex === null) {
             return ['label' => 'N/A', 'tone' => 'neutral'];
         }
 
-        $goodMax = (int) config('aeromonitor.thresholds.gas_index.good_max', 150);
-        $moderateMax = (int) config('aeromonitor.thresholds.gas_index.moderate_max', 250);
-        $poorMax = (int) config('aeromonitor.thresholds.gas_index.poor_max', 400);
+        $goodMax = (int) config('aeromonitor.thresholds.gas_index.good_max', 119);
+        $moderateMax = (int) config('aeromonitor.thresholds.gas_index.moderate_max', 159);
+        $poorMax = (int) config('aeromonitor.thresholds.gas_index.poor_max', 219);
 
         if ($gasIndex <= $goodMax) {
             return ['label' => 'Good', 'tone' => 'ok'];
@@ -150,7 +125,7 @@ class UnitConverter
             return ['label' => 'Poor', 'tone' => 'warn'];
         }
 
-        return ['label' => 'Very Poor', 'tone' => 'danger'];
+        return ['label' => 'Hazardous', 'tone' => 'danger'];
     }
 
     public static function phpDatePattern(string $dateFormat): string

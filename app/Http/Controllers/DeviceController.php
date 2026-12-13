@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Device;
 use App\Services\PreferenceResolver;
-use App\Services\SensorDataService;
 use App\Services\TalkBackService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -127,7 +126,7 @@ class DeviceController extends Controller
         return redirect()->route('devices.index')->with('status', "Added device {$device->name}.");
     }
 
-    public function update(Request $request, Device $device, TalkBackService $talkBackService): RedirectResponse
+    public function update(Request $request, Device $device): RedirectResponse
     {
         $minInterval = (int) config('aeromonitor.min_publish_interval', 20);
         $maxInterval = (int) config('aeromonitor.max_publish_interval', 3600);
@@ -144,7 +143,6 @@ class DeviceController extends Controller
             'publish_interval' => ['required', 'integer', "min:{$minInterval}", "max:{$maxInterval}"],
         ]);
 
-        $previousInterval = (int) $device->publish_interval;
         $nextInterval = (int) $validated['publish_interval'];
 
         $attributes = [
@@ -167,22 +165,43 @@ class DeviceController extends Controller
 
         $device->update($attributes);
 
-        if ($nextInterval !== $previousInterval) {
-            $talkBackService->queueCommand($device, "INTERVAL_{$nextInterval}", $request->user());
-        }
-
         return redirect()->route('devices.index')->with('status', "Updated device {$device->name}.");
     }
 
-    public function calibrate(Request $request, Device $device, SensorDataService $sensorDataService): JsonResponse|RedirectResponse
+    public function calibrate(Request $request, Device $device, TalkBackService $talkBackService): JsonResponse|RedirectResponse
     {
-        $result = $sensorDataService->calibrateBaseline($device);
+        $validated = $request->validate([
+            'baseline' => ['required', 'integer', 'between:50,2000'],
+        ]);
 
-        if ($request->expectsJson()) {
-            return response()->json($result, $result['ok'] ? 200 : 422);
+        if (! $device->isOnline()) {
+            $message = "Could not queue baseline command for {$device->name}. The device is offline.";
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $message], 422)
+                : redirect()->route('devices.index')->with('error', $message);
         }
 
-        return redirect()->route('devices.index')->with($result['ok'] ? 'status' : 'error', $result['message']);
+        $baseline = (int) $validated['baseline'];
+        $command = $talkBackService->queueCommand(
+            $device,
+            "BASELINE_{$baseline}",
+            $request->user()
+        );
+
+        if ($command->status === 'failed') {
+            $message = "Could not queue baseline command for {$device->name}. Check TalkBack credentials.";
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => $message], 422)
+                : redirect()->route('devices.index')->with('error', $message);
+        }
+
+        $message = "MQ-135 baseline {$baseline} queued for {$device->name}.";
+
+        return $request->expectsJson()
+            ? response()->json(['ok' => true, 'message' => $message, 'baseline' => $baseline])
+            : redirect()->route('devices.index')->with('status', $message);
     }
 
     public function destroy(Device $device): RedirectResponse

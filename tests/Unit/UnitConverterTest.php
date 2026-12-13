@@ -13,7 +13,7 @@ it('converts between celsius and fahrenheit and displays whole numbers', functio
         ->and(UnitConverter::displayTemperature(null, 'c'))->toBeNull();
 });
 
-it('classifies temperature, humidity, and gas index thresholds per PRD §5', function (): void {
+it('classifies temperature, humidity, and firmware air-quality thresholds', function (): void {
     expect(UnitConverter::temperatureStatus(17.9)['label'])->toBe('Cold')
         ->and(UnitConverter::temperatureStatus(24.0)['label'])->toBe('Comfortable')
         ->and(UnitConverter::temperatureStatus(30.0)['label'])->toBe('Warm')
@@ -22,18 +22,11 @@ it('classifies temperature, humidity, and gas index thresholds per PRD §5', fun
         ->and(UnitConverter::humidityStatus(50.0)['label'])->toBe('Optimal')
         ->and(UnitConverter::humidityStatus(70.0)['label'])->toBe('Humid')
         ->and(UnitConverter::humidityStatus(76.0)['label'])->toBe('Very Humid')
-        ->and(UnitConverter::gasStatus(null, false)['label'])->toBe('Uncalibrated')
-        ->and(UnitConverter::gasStatus(110, true, 120)['label'])->toBe('Warming up')
-        ->and(UnitConverter::gasStatus(100, true, 300)['label'])->toBe('Good')
-        ->and(UnitConverter::gasStatus(200, true, 300)['label'])->toBe('Moderate')
-        ->and(UnitConverter::gasStatus(300, true, 300)['label'])->toBe('Poor')
-        ->and(UnitConverter::gasStatus(450, true, 300)['label'])->toBe('Very Poor');
-});
-
-it('computes gas index only when calibrated and past warm-up', function (): void {
-    expect(UnitConverter::computeGasIndex(450, null, 300))->toBeNull()
-        ->and(UnitConverter::computeGasIndex(450, 450, 120))->toBeNull()
-        ->and(UnitConverter::computeGasIndex(675, 450, 180))->toBe(150);
+        ->and(UnitConverter::gasStatus(null)['label'])->toBe('N/A')
+        ->and(UnitConverter::gasStatus(119)['label'])->toBe('Good')
+        ->and(UnitConverter::gasStatus(159)['label'])->toBe('Moderate')
+        ->and(UnitConverter::gasStatus(219)['label'])->toBe('Poor')
+        ->and(UnitConverter::gasStatus(220)['label'])->toBe('Hazardous');
 });
 
 it('formats UTC timestamps in the target timezone and date format', function (): void {

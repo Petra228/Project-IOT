@@ -11,7 +11,7 @@
         ['label' => 'Dashboard', 'route' => 'dashboard', 'icon' => 'layout-dashboard', 'authOnly' => false],
         ['label' => 'Historical Data', 'route' => 'history.index', 'icon' => 'chart-line', 'authOnly' => false],
         ['label' => 'Alerts', 'route' => 'alerts.index', 'icon' => 'triangle-alert', 'authOnly' => false],
-        ['label' => 'Devices', 'route' => 'devices.index', 'icon' => 'laptop', 'authOnly' => false],
+        ['label' => 'Devices', 'route' => 'devices.index', 'icon' => 'laptop', 'authOnly' => true],
         ['label' => 'Settings', 'route' => 'settings.edit', 'icon' => 'settings', 'authOnly' => true],
     ];
 @endphp
@@ -105,7 +105,7 @@
 
         <!-- Main Column -->
         <div class="flex min-w-0 flex-1 flex-col">
-            <header class="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-surface px-4 md:px-6">
+            <header class="relative sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-surface px-4 md:px-6">
                 <div class="flex min-w-0 items-center gap-3">
                     <button
                         type="button"
@@ -142,6 +142,16 @@
                         </x-ui.button>
                     @endif
                 </div>
+
+                <div
+                    x-show="loading"
+                    x-cloak
+                    class="fixed inset-x-0 top-0 z-[100] h-1 overflow-hidden bg-blue-500/20"
+                    role="status"
+                    aria-label="Loading"
+                >
+                    <span class="footer-loading-bar block h-full w-1/3 rounded-full bg-blue-500"></span>
+                </div>
             </header>
 
             <main id="main-content" tabindex="-1" class="mx-auto w-full max-w-screen-2xl flex-1 p-4 md:p-6 xl:p-8">
@@ -167,5 +177,6 @@
     @endguest
 
     <x-ui.toast />
+
 </body>
 </html>

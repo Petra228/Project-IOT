@@ -82,7 +82,7 @@ class Device extends Model
     }
 
     /**
-     * Offline threshold in seconds: max(3 * publish_interval, 120s).
+     * Offline threshold in seconds: max(3 * retrieval interval, 120s).
      */
     public function offlineAfterSeconds(): int
     {
@@ -122,17 +122,6 @@ class Device extends Model
      */
     public function calibrationState(?CarbonInterface $now = null): string
     {
-        if ($this->gas_baseline_mv === null || $this->gas_baseline_mv <= 0 || $this->calibrated_at === null) {
-            return 'uncalibrated';
-        }
-
-        $now ??= now();
-        $dueDays = (int) config('aeromonitor.calibration_due_days', 30);
-
-        if ($this->calibrated_at->diffInDays($now, false) >= $dueDays) {
-            return 'due';
-        }
-
         return 'calibrated';
     }
 

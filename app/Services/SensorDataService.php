@@ -132,7 +132,7 @@ class SensorDataService
 
     public function ensureFresh(Device $device): bool
     {
-        $freshness = (int) config('aeromonitor.sync_freshness_seconds', 15);
+        $freshness = max(1, (int) $device->publish_interval);
 
         if ($device->last_synced_at === null || $device->last_synced_at->lte(now()->subSeconds($freshness))) {
             $syncResult = $this->syncDevice($device);
@@ -156,6 +156,7 @@ class SensorDataService
      *     humidity: int|null,
      *     gasIndex: int|null,
      *     gasMv: int|null,
+     *     gasRecordedAt: string|null,
      *     status: array{
      *         temperature: array{label: string, tone: string},
      *         humidity: array{label: string, tone: string},
@@ -164,7 +165,7 @@ class SensorDataService
      *     online: bool,
      *     lastSeenAt: string|null,
      *     lastSyncedAt: string|null,
-     *     publishInterval: int,
+     *     retrievalInterval: int,
      *     apiError: bool,
      *     series: array{
      *         labels: list<string>,
@@ -173,39 +174,56 @@ class SensorDataService
      *         gas: list<int|null>,
      *         gasUnit: string
      *     },
-     *     charts: array<string, mixed>
+     *     charts: array<string, mixed>,
+     *     calibrationReadings?: list<array{recordedAt: string, gasIndex: int|null, gasMv: float|null, gasStatus: string}>
      * }
      */
-    public function getOverview(Device $device, string $range, array $prefs): array
+    public function getOverview(Device $device, string $range, array $prefs, bool $includeCalibrationReadings = false): array
     {
         $apiError = $this->ensureFresh($device);
         $range = in_array($range, ['live', '1d', '3d', '7d', '30d'], true) ? $range : 'live';
 
         $latest = $device->readings()->latest('recorded_at')->first();
-        $hasBaseline = $device->gas_baseline_mv !== null && $device->gas_baseline_mv > 0;
-        $gasUnit = $hasBaseline ? 'index' : 'mv';
+        $gasUnit = 'index';
 
         $series = $this->buildOverviewSeries($device, $range, $prefs, $gasUnit);
         $charts = $this->buildDashboardCharts($device, $prefs, $gasUnit);
 
-        return [
+        $overview = [
             'temperature' => UnitConverter::displayTemperature($latest?->temperature, $prefs['temperature_unit']),
             'humidity' => UnitConverter::displayHumidity($latest?->humidity),
             'gasIndex' => $latest?->gas_index,
             'gasMv' => $latest?->gas_mv !== null ? (int) round($latest->gas_mv) : null,
+            'gasRecordedAt' => $latest?->recorded_at?->utc()->toIso8601String(),
             'status' => [
                 'temperature' => UnitConverter::temperatureStatus($latest?->temperature),
                 'humidity' => UnitConverter::humidityStatus($latest?->humidity),
-                'gas' => UnitConverter::gasStatus($latest?->gas_index, $hasBaseline, $latest?->uptime_seconds),
+                'gas' => UnitConverter::gasStatus($latest?->gas_index),
             ],
             'online' => $device->isOnline(),
             'lastSeenAt' => UnitConverter::formatDate($device->last_seen_at, $prefs['date_format'], $prefs['timezone']),
             'lastSyncedAt' => UnitConverter::formatDate($device->last_synced_at, $prefs['date_format'], $prefs['timezone']),
-            'publishInterval' => (int) $device->publish_interval,
+            'retrievalInterval' => (int) $device->publish_interval,
             'apiError' => $apiError,
             'series' => $series,
             'charts' => $charts,
         ];
+
+        if ($includeCalibrationReadings) {
+            $overview['calibrationReadings'] = $device->readings()
+                ->where('recorded_at', '>=', now()->subMinutes(15))
+                ->orderBy('recorded_at')
+                ->get(['recorded_at', 'gas_index', 'gas_mv'])
+                ->map(fn (TelemetryReading $reading): array => [
+                    'recordedAt' => $reading->recorded_at->utc()->toIso8601String(),
+                    'gasIndex' => $reading->gas_index,
+                    'gasMv' => $reading->gas_mv,
+                    'gasStatus' => UnitConverter::gasStatus($reading->gas_index)['label'],
+                ])
+                ->all();
+        }
+
+        return $overview;
     }
 
     /**
@@ -225,8 +243,7 @@ class SensorDataService
     ): array {
         $tz = $prefs['timezone'];
         $unit = $prefs['temperature_unit'];
-        $hasBaseline = $device->gas_baseline_mv !== null && $device->gas_baseline_mv > 0;
-        $gasUnit = $hasBaseline ? 'index' : 'mv';
+        $gasUnit = 'index';
 
         $fromUtc = CarbonImmutable::parse($fromLocal->format('Y-m-d'), $tz)->startOfDay()->utc();
         $toUtc = CarbonImmutable::parse($toLocal->format('Y-m-d'), $tz)->endOfDay()->utc();
@@ -323,8 +340,7 @@ class SensorDataService
         array $prefs
     ): Collection {
         $tz = $prefs['timezone'];
-        $hasBaseline = $device->gas_baseline_mv !== null && $device->gas_baseline_mv > 0;
-        $gasUnit = $hasBaseline ? 'index' : 'mv';
+        $gasUnit = 'index';
 
         $startUtc = CarbonImmutable::parse($fromLocal->format('Y-m-d'), $tz)->startOfDay()->utc();
         $endUtc = CarbonImmutable::parse($toLocal->format('Y-m-d'), $tz)->endOfDay()->utc();
@@ -344,66 +360,9 @@ class SensorDataService
      */
     public function calibrateBaseline(Device $device): array
     {
-        if (! $device->isOnline()) {
-            return [
-                'ok' => false,
-                'message' => 'Device is offline. Bring the unit online in fresh air before calibrating.',
-            ];
-        }
-
-        $windowMinutes = (int) config('aeromonitor.calibration_window_minutes', 15);
-        $minReadings = (int) config('aeromonitor.calibration_min_readings', 5);
-        $warmupSeconds = (int) config('aeromonitor.warmup_seconds', 180);
-
-        $recent = $device->readings()
-            ->where('recorded_at', '>=', now()->subMinutes($windowMinutes))
-            ->whereNotNull('gas_mv')
-            ->get();
-
-        $eligible = $recent->filter(function (TelemetryReading $reading) use ($warmupSeconds): bool {
-            return $reading->uptime_seconds === null || $reading->uptime_seconds >= $warmupSeconds;
-        });
-
-        if ($eligible->count() < $minReadings) {
-            $reason = $recent->count() >= $minReadings
-                ? 'Sensor is still warming up (readings with uptime under 3 minutes are excluded).'
-                : "At least {$minReadings} readings from the last {$windowMinutes} minutes are required (found {$eligible->count()}).";
-
-            return [
-                'ok' => false,
-                'message' => $reason,
-            ];
-        }
-
-        $values = $eligible->pluck('gas_mv')
-            ->map(fn ($v): float => (float) $v)
-            ->sort()
-            ->values();
-
-        $count = $values->count();
-        $mid = intdiv($count, 2);
-        $median = $count % 2 === 1
-            ? $values[$mid]
-            : ($values[$mid - 1] + $values[$mid]) / 2.0;
-
-        if ($median <= 0) {
-            return [
-                'ok' => false,
-                'message' => 'Captured gas voltage median must be greater than 0 mV.',
-            ];
-        }
-
-        $baseline = round($median, 2);
-
-        $device->forceFill([
-            'gas_baseline_mv' => $baseline,
-            'calibrated_at' => now(),
-        ])->save();
-
         return [
-            'ok' => true,
-            'message' => "Clean-air baseline calibrated at {$baseline} mV.",
-            'baseline_mv' => $baseline,
+            'ok' => false,
+            'message' => 'Calibration is handled by the ESP32 firmware. Field 3 already contains the calibrated air-quality index.',
         ];
     }
 
@@ -411,6 +370,8 @@ class SensorDataService
      * @param  array{date_format: string, timezone: string, temperature_unit: string}  $prefs
      * @return array{
      *     labels: list<string>,
+     *     timestamps: list<string>,
+     *     isoTimestamps: list<string>,
      *     temperatures: list<int|null>,
      *     humidities: list<int|null>,
      *     gas: list<int|null>,
@@ -421,6 +382,7 @@ class SensorDataService
     {
         $tz = $prefs['timezone'];
         $unit = $prefs['temperature_unit'];
+        $datePattern = UnitConverter::phpDatePattern($prefs['date_format']);
         $nowUtc = CarbonImmutable::now('UTC');
 
         $cutoff = match ($range) {
@@ -438,13 +400,29 @@ class SensorDataService
 
         if ($range === 'live') {
             $labels = [];
+            $timestamps = [];
+            $isoTimestamps = [];
             $temperatures = [];
             $humidities = [];
             $gas = [];
+            $intervalSeconds = max(1, (int) $device->publish_interval);
+            $lastDisplayedAt = null;
 
             foreach ($readings as $reading) {
+                $recordedAt = CarbonImmutable::instance($reading->recorded_at);
+
+                if (
+                    $lastDisplayedAt !== null
+                    && $recordedAt->lt($lastDisplayedAt->addSeconds($intervalSeconds))
+                ) {
+                    continue;
+                }
+
+                $lastDisplayedAt = $recordedAt;
                 $local = CarbonImmutable::instance($reading->recorded_at)->setTimezone($tz);
-                $labels[] = $local->format('H:i');
+                $labels[] = $local->format('H:i:s');
+                $timestamps[] = $local->format($datePattern.' H:i:s');
+                $isoTimestamps[] = $local->toIso8601String();
                 $temperatures[] = UnitConverter::displayTemperature($reading->temperature, $unit);
                 $humidities[] = UnitConverter::displayHumidity($reading->humidity);
                 $gas[] = $gasUnit === 'index'
@@ -454,6 +432,8 @@ class SensorDataService
 
             return [
                 'labels' => $labels,
+                'timestamps' => $timestamps,
+                'isoTimestamps' => $isoTimestamps,
                 'temperatures' => $temperatures,
                 'humidities' => $humidities,
                 'gas' => $gas,
@@ -486,6 +466,7 @@ class SensorDataService
                     $temperatures[] = null;
                     $humidities[] = null;
                     $gas[] = null;
+
                     continue;
                 }
 
@@ -996,6 +977,7 @@ class SensorDataService
 
         if ($hasReadingsInRange && ! $needsFromUtc) {
             Cache::put($cacheKey, true, now()->addHours(6));
+
             return;
         }
 
@@ -1254,7 +1236,7 @@ class SensorDataService
 
             foreach (array_chunk($chunks, 5) as $batch) {
                 $readApiKey = $this->resolveReadApiKey($device);
-                $responses = Http::pool(function (Pool $pool) use ($batch, $device, $feedsUrl, $timeout, $httpOptions, $readApiKey): array {
+                $responses = Http::pool(function (Pool $pool) use ($batch, $feedsUrl, $timeout, $httpOptions, $readApiKey): array {
                     $requests = [];
                     foreach ($batch as $idx => $chunk) {
                         $query = [
@@ -1407,7 +1389,9 @@ class SensorDataService
     }
 
     /**
-     * Parse ThingSpeak feed rows while guarding field4 against non-interval channel mappings (e.g. "AQ Corrected").
+     * Parse the ESP32 ThingSpeak mapping:
+     * field1=temperature, field2=humidity, field3=air-quality index,
+     * field4=temperature/humidity-corrected MQ-135 ADC.
      *
      * @param  array<int, mixed>  $feeds
      * @param  array<string, mixed>  $channelMeta
@@ -1422,13 +1406,6 @@ class SensorDataService
     ): array {
         $rows = [];
         $maxRecordedAt = null;
-        $field4Name = isset($channelMeta['field4']) && is_string($channelMeta['field4'])
-            ? trim($channelMeta['field4'])
-            : null;
-        $allowField4Interval = $field4Name === null || $field4Name === '' || stripos($field4Name, 'interval') !== false;
-        $minInterval = (int) config('aeromonitor.min_publish_interval', 20);
-        $maxInterval = (int) config('aeromonitor.max_publish_interval', 3600);
-
         foreach ($feeds as $entry) {
             if (! is_array($entry) || empty($entry['created_at'])) {
                 continue;
@@ -1437,25 +1414,17 @@ class SensorDataService
             $recordedAt = CarbonImmutable::parse((string) $entry['created_at'])->utc();
             $temperature = $this->parseFloat($entry['field1'] ?? null);
             $humidity = $this->parseFloat($entry['field2'] ?? null);
-            $gasMv = $this->parseFloat($entry['field3'] ?? null);
+            $gasIndex = $this->parseInt($entry['field3'] ?? null);
+            $gasMv = $this->parseFloat($entry['field4'] ?? null);
+            if ($gasIndex !== null) {
+                $gasIndex = max(0, min(1000, $gasIndex));
+            }
 
-            if ($skipEmptyMetrics && $temperature === null && $humidity === null && $gasMv === null) {
+            if ($skipEmptyMetrics && $temperature === null && $humidity === null && $gasIndex === null) {
                 continue;
             }
 
-            $reportedInterval = null;
-            if ($allowField4Interval) {
-                $rawField4 = $entry['field4'] ?? null;
-                if (is_int($rawField4) || (is_string($rawField4) && preg_match('/^\d+$/', trim($rawField4)) === 1)) {
-                    $candidateInterval = (int) $rawField4;
-                    if ($candidateInterval >= $minInterval && $candidateInterval <= $maxInterval) {
-                        $reportedInterval = $candidateInterval;
-                    }
-                }
-            }
-
             $uptimeSeconds = $this->parseInt($entry['field5'] ?? null);
-            $gasIndex = UnitConverter::computeGasIndex($gasMv, $device->gas_baseline_mv, $uptimeSeconds);
 
             $rows[] = [
                 'device_id' => $device->id,
@@ -1464,7 +1433,7 @@ class SensorDataService
                 'humidity' => $humidity,
                 'gas_mv' => $gasMv,
                 'gas_index' => $gasIndex,
-                'reported_interval' => $reportedInterval,
+                'reported_interval' => null,
                 'uptime_seconds' => $uptimeSeconds,
                 'created_at' => $now,
                 'updated_at' => $now,

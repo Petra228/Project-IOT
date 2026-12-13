@@ -16,6 +16,7 @@ class TelemetryReadingFactory extends Factory
      */
     public function definition(): array
     {
+        $gasIndex = fake()->numberBetween(70, 260);
         $gasMv = fake()->numberBetween(420, 620);
 
         return [
@@ -24,7 +25,7 @@ class TelemetryReadingFactory extends Factory
             'temperature' => fake()->numberBetween(22, 28),
             'humidity' => fake()->numberBetween(45, 65),
             'gas_mv' => $gasMv,
-            'gas_index' => (int) round($gasMv / 450 * 100),
+            'gas_index' => $gasIndex,
             'reported_interval' => 60,
             'uptime_seconds' => fake()->numberBetween(600, 86400),
         ];

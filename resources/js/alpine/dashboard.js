@@ -3,10 +3,12 @@ import { createIntervalChart, updateIntervalChart } from '../charts/dashboard-ch
 
 function plainSeries(series) {
     if (!series) {
-        return { labels: [], temperatures: [], humidities: [], gas: [], gasUnit: 'index' };
+        return { labels: [], timestamps: [], isoTimestamps: [], temperatures: [], humidities: [], gas: [], gasUnit: 'index' };
     }
     return {
         labels: Array.from(series.labels || []),
+        timestamps: Array.from(series.timestamps || []),
+        isoTimestamps: Array.from(series.isoTimestamps || []),
         temperatures: Array.from(series.temperatures || []),
         humidities: Array.from(series.humidities || []),
         gas: Array.from(series.gas || []),
@@ -191,7 +193,7 @@ export default function dashboardPage(config) {
                 return '';
             }
             if (this.overview.gasIndex === null && this.overview.gasMv !== null && this.overview.gasMv !== undefined) {
-                return `${this.overview.gasMv} mV`;
+                return `Corrected ADC ${this.overview.gasMv}`;
             }
             return '';
         },

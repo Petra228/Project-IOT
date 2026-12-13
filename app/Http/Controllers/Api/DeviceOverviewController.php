@@ -21,7 +21,12 @@ class DeviceOverviewController extends Controller
     ): JsonResponse {
         $prefs = $preferenceResolver->resolve($request->user());
         $range = (string) $request->query('range', 'live');
-        $overview = $sensorDataService->getOverview($device, $range, $prefs);
+        $overview = $sensorDataService->getOverview(
+            $device,
+            $range,
+            $prefs,
+            $request->boolean('calibration')
+        );
 
         $alertEvaluator->evaluateDevice($device->refresh());
 

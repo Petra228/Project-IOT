@@ -8,7 +8,7 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'public_read' => (bool) env('AEROMONITOR_PUBLIC_READ', false),
+    'public_read' => (bool) env('AEROMONITOR_PUBLIC_READ', true),
 
     'registration_enabled' => (bool) env('AEROMONITOR_REGISTRATION_ENABLED', false),
 
@@ -113,9 +113,9 @@ return [
             'humid_max' => 75.0,
         ],
         'gas_index' => [
-            'good_max' => 150,
-            'moderate_max' => 250,
-            'poor_max' => 400,
+            'good_max' => 119,
+            'moderate_max' => 159,
+            'poor_max' => 219,
         ],
     ],
 

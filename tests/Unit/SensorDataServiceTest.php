@@ -6,7 +6,7 @@ use App\Services\SensorDataService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 
-it('incrementally syncs ThingSpeak field1-5 feeds and skips gas_index during warm-up', function (): void {
+it('maps ThingSpeak field3 directly to the air-quality index', function (): void {
     Http::fake([
         'https://api.thingspeak.com/channels/999001/feeds.json*' => Http::response([
             'feeds' => [
@@ -14,17 +14,15 @@ it('incrementally syncs ThingSpeak field1-5 feeds and skips gas_index during war
                     'created_at' => now()->subMinutes(4)->utc()->format('Y-m-d\TH:i:s\Z'),
                     'field1' => '25',
                     'field2' => '55',
-                    'field3' => '500',
-                    'field4' => '60',
-                    'field5' => '120',
+                    'field3' => '119',
+                    'field4' => '420.5',
                 ],
                 [
                     'created_at' => now()->subMinutes(1)->utc()->format('Y-m-d\TH:i:s\Z'),
                     'field1' => '26',
                     'field2' => '58',
-                    'field3' => '600',
-                    'field4' => '60',
-                    'field5' => '300',
+                    'field3' => '220',
+                    'field4' => '510.2',
                 ],
             ],
         ], 200),
@@ -32,8 +30,6 @@ it('incrementally syncs ThingSpeak field1-5 feeds and skips gas_index during war
 
     $device = Device::factory()->create([
         'thingspeak_channel_id' => '999001',
-        'gas_baseline_mv' => 400.0,
-        'calibrated_at' => now()->subDay(),
         'last_synced_at' => null,
     ]);
 
@@ -43,8 +39,10 @@ it('incrementally syncs ThingSpeak field1-5 feeds and skips gas_index during war
 
     $readings = TelemetryReading::query()->where('device_id', $device->id)->orderBy('recorded_at')->get();
     expect($readings)->toHaveCount(2)
-        ->and($readings[0]->gas_index)->toBeNull()
-        ->and($readings[1]->gas_index)->toBe(150);
+        ->and($readings[0]->gas_index)->toBe(119)
+        ->and($readings[0]->gas_mv)->toBe(420.5)
+        ->and($readings[1]->gas_index)->toBe(220)
+        ->and($readings[1]->gas_mv)->toBe(510.2);
 });
 
 it('falls back safely with apiError true when ThingSpeak fails', function (): void {
@@ -60,6 +58,30 @@ it('falls back safely with apiError true when ThingSpeak fails', function (): vo
     $result = app(SensorDataService::class)->syncDevice($device);
 
     expect($result)->toBe(['synced' => 0, 'apiError' => true]);
+});
+
+it('retrieves ThingSpeak data according to the device retrieval interval', function (): void {
+    Http::fake([
+        'https://api.thingspeak.com/channels/999003/feeds.json*' => Http::response([
+            'feeds' => [],
+        ], 200),
+    ]);
+
+    $now = now();
+    $device = Device::factory()->create([
+        'thingspeak_channel_id' => '999003',
+        'publish_interval' => 120,
+        'last_synced_at' => $now,
+    ]);
+
+    $this->travelTo($now->copy()->addSeconds(119));
+    $service = app(SensorDataService::class);
+    expect($service->ensureFresh($device))->toBeFalse();
+    Http::assertNothingSent();
+
+    $this->travelTo($now->copy()->addSeconds(120));
+    expect($service->ensureFresh($device))->toBeFalse();
+    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/channels/999003/feeds.json'));
 });
 
 it('builds all four dashboard chart windows with nulls for missing intervals', function (): void {
@@ -92,36 +114,13 @@ it('builds all four dashboard chart windows with nulls for missing intervals', f
     expect($emptyValues->isNotEmpty())->toBeTrue();
 });
 
-it('calibrates clean-air baseline using median of post-warmup readings in last 15 minutes', function (): void {
-    $device = Device::factory()->uncalibrated()->create([
-        'last_seen_at' => now()->subSeconds(15),
-    ]);
-
-    // 1 warm-up reading (excluded) + 5 valid readings (median of 400, 410, 420, 430, 500 = 420)
-    TelemetryReading::factory()->create([
-        'device_id' => $device->id,
-        'recorded_at' => now()->subMinutes(10),
-        'gas_mv' => 999,
-        'uptime_seconds' => 60,
-    ]);
-
-    foreach ([500, 410, 430, 400, 420] as $idx => $mv) {
-        TelemetryReading::factory()->create([
-            'device_id' => $device->id,
-            'recorded_at' => now()->subMinutes(8 - $idx),
-            'gas_mv' => $mv,
-            'uptime_seconds' => 500,
-        ]);
-    }
+it('does not recalibrate an index already calculated by the ESP32 firmware', function (): void {
+    $device = Device::factory()->uncalibrated()->create();
 
     $res = app(SensorDataService::class)->calibrateBaseline($device);
 
-    expect($res['ok'])->toBeTrue()
-        ->and($res['baseline_mv'])->toBe(420.0);
-
-    $device->refresh();
-    expect($device->gas_baseline_mv)->toBe(420.0)
-        ->and($device->calibrated_at)->not->toBeNull();
+    expect($res['ok'])->toBeFalse()
+        ->and($res['message'])->toContain('Field 3');
 });
 
 it('performs hybrid backfill of hourly averages and recent raw readings without triggering historical alerts', function (): void {
