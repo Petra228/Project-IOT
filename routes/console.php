@@ -1,8 +1,15 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+Schedule::command('aeromonitor:sync')
+    ->everyMinute()
+    ->withoutOverlapping();
+
+Schedule::command('aeromonitor:backup')
+    ->dailyAt('02:00')
+    ->withoutOverlapping();
+
+Schedule::command('aeromonitor:prune')
+    ->dailyAt('02:30')
+    ->withoutOverlapping();
