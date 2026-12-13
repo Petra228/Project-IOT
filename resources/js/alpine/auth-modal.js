@@ -1,8 +1,10 @@
 export default function authModal(openInitially = false) {
+    let dialog = null;
+
     return {
         redirectTo: window.location.pathname + window.location.search,
         init() {
-            const dialog = this.$el;
+            dialog = this.$root;
 
             if (!('closedBy' in HTMLDialogElement.prototype)) {
                 let pressedOutside = false;
@@ -27,14 +29,16 @@ export default function authModal(openInitially = false) {
             }
         },
         open() {
+            const el = dialog ?? this.$root;
             this.redirectTo = window.location.pathname + window.location.search;
-            if (!this.$el.open) {
-                this.$el.showModal();
+            if (el && !el.open) {
+                el.showModal();
             }
         },
         close() {
-            if (this.$el.open) {
-                this.$el.close();
+            const el = dialog ?? this.$root;
+            if (el?.open) {
+                el.close();
             }
         },
     };
