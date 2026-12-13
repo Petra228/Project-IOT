@@ -243,31 +243,75 @@
                 <!-- Right Rail: Summary + Daily Trend -->
                 <div class="space-y-6 xl:col-span-4">
                     @php
-                        $summaryItems = [];
+                        $summaryRows = [];
                         if (in_array('temperature', $metrics, true)) {
                             $s = $history['summary']['temperature'] ?? ['avg' => null, 'min' => null, 'max' => null];
-                            $summaryItems[] = [
-                                'label' => "Temperature ({$tempUnitLabel})",
-                                'value' => $s['avg'] !== null ? "Avg {$s['avg']} · Min {$s['min']} · Max {$s['max']}" : 'N/A',
+                            $summaryRows[] = [
+                                'label' => 'Temperature',
+                                'unit' => $tempUnitLabel,
+                                'avg' => $s['avg'],
+                                'min' => $s['min'],
+                                'max' => $s['max'],
                             ];
                         }
                         if (in_array('humidity', $metrics, true)) {
                             $s = $history['summary']['humidity'] ?? ['avg' => null, 'min' => null, 'max' => null];
-                            $summaryItems[] = [
-                                'label' => 'Humidity (%)',
-                                'value' => $s['avg'] !== null ? "Avg {$s['avg']} · Min {$s['min']} · Max {$s['max']}" : 'N/A',
+                            $summaryRows[] = [
+                                'label' => 'Humidity',
+                                'unit' => '%',
+                                'avg' => $s['avg'],
+                                'min' => $s['min'],
+                                'max' => $s['max'],
                             ];
                         }
                         if (in_array('gas_index', $metrics, true)) {
                             $s = $history['summary']['gas_index'] ?? ['avg' => null, 'min' => null, 'max' => null];
-                            $summaryItems[] = [
-                                'label' => $gasLabel,
-                                'value' => $s['avg'] !== null ? "Avg {$s['avg']} · Min {$s['min']} · Max {$s['max']}" : 'N/A',
+                            $summaryRows[] = [
+                                'label' => $gasUnit === 'mv' ? 'Gas' : 'Gas Index',
+                                'unit' => $gasUnit === 'mv' ? 'mV' : null,
+                                'avg' => $s['avg'],
+                                'min' => $s['min'],
+                                'max' => $s['max'],
                             ];
                         }
                     @endphp
 
-                    <x-ui.stat-list title="Window Summary" :items="$summaryItems" />
+                    <x-ui.card padding="p-6">
+                        <h2 class="text-lg font-semibold text-text-primary">Window Summary</h2>
+
+                        @if (count($summaryRows) > 0)
+                            <div class="mt-4 overflow-x-auto">
+                                <table class="w-full border-collapse text-sm">
+                                    <thead>
+                                        <tr class="border-b border-border text-xs font-medium uppercase tracking-wide text-text-muted">
+                                            <th scope="col" class="pb-2.5 pr-3 text-left font-medium">Metric</th>
+                                            <th scope="col" class="px-2 pb-2.5 text-right font-medium">Avg</th>
+                                            <th scope="col" class="px-2 pb-2.5 text-right font-medium">Min</th>
+                                            <th scope="col" class="pl-2 pb-2.5 text-right font-medium">Max</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-border tabular-nums">
+                                        @foreach ($summaryRows as $row)
+                                            <tr>
+                                                <th scope="row" class="py-2.5 pr-3 text-left font-normal text-text-secondary whitespace-nowrap">
+                                                    {{ $row['label'] }}@if ($row['unit']) <span class="text-xs text-text-muted">({{ $row['unit'] }})</span>@endif
+                                                </th>
+                                                <td class="px-2 py-2.5 text-right font-semibold text-text-primary whitespace-nowrap">
+                                                    {{ $row['avg'] !== null ? $row['avg'] : '—' }}
+                                                </td>
+                                                <td class="px-2 py-2.5 text-right font-medium text-text-secondary whitespace-nowrap">
+                                                    {{ $row['min'] !== null ? $row['min'] : '—' }}
+                                                </td>
+                                                <td class="pl-2 py-2.5 text-right font-medium text-text-secondary whitespace-nowrap">
+                                                    {{ $row['max'] !== null ? $row['max'] : '—' }}
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+                    </x-ui.card>
 
                     <x-ui.chart-card title="Daily Trend" subtitle="One point per day">
                         <div class="h-[240px]">

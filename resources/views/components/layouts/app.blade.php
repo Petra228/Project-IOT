@@ -33,15 +33,15 @@
 
     <div class="flex min-h-screen">
         <!-- Desktop Sidebar -->
-        <aside class="hidden w-60 shrink-0 border-r border-border bg-surface lg:flex lg:flex-col">
-            <div class="flex h-14 items-center gap-2.5 border-b border-border px-5">
+        <aside class="sticky top-0 hidden h-dvh w-60 shrink-0 self-start border-r border-border bg-surface lg:flex lg:flex-col">
+            <div class="flex h-14 shrink-0 items-center gap-2.5 border-b border-border px-5">
                 <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 text-text-primary">
                     <x-ui.logo class="h-7 w-7" />
                     <span class="text-base font-semibold tracking-tight">AeroMonitor</span>
                 </a>
             </div>
 
-            <nav aria-label="Primary" class="flex-1 space-y-1 p-3">
+            <nav aria-label="Primary" class="flex-1 space-y-1 overflow-y-auto p-3">
                 @foreach ($navItems as $item)
                     @if (! $item['authOnly'] || $isAuthenticated)
                         @php $active = request()->routeIs($item['route']); @endphp
@@ -156,9 +156,7 @@
 
             <main id="main-content" tabindex="-1" class="mx-auto w-full max-w-screen-2xl flex-1 p-4 md:p-6 xl:p-8">
                 @if (session('status'))
-                    <div class="mb-6">
-                        <x-ui.alert-banner tone="ok" :message="session('status')" />
-                    </div>
+                    <x-ui.alert-banner tone="ok" :message="session('status')" :auto-dismiss="4000" class="mb-6" />
                 @endif
 
                 @if (session('error'))

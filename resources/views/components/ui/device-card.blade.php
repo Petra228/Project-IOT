@@ -13,16 +13,23 @@
     $tempUnit = $prefs['temperature_unit'] === 'f' ? '°F' : '°C';
     $lastSeen = \App\Services\UnitConverter::formatDate($device->last_seen_at, $prefs['date_format'], $prefs['timezone']);
     $latestCommand = $isAuthenticated ? $device->latestCommand : null;
+    $gasLabel = ($latest?->gas_index === null && $latest?->gas_mv !== null) ? 'Gas' : 'Gas Index';
+    $gasValue = match (true) {
+        $latest?->gas_index !== null => (string) $latest->gas_index,
+        $latest?->gas_mv !== null => ((int) round($latest->gas_mv)).' mV',
+        default => 'N/A',
+    };
 @endphp
 
 <x-ui.card padding="p-5" class="flex flex-col justify-between gap-4">
-    <div class="space-y-3">
-        <div class="flex flex-wrap items-start justify-between gap-2">
+    <div class="space-y-4">
+        <!-- Header -->
+        <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-                <h3 class="truncate text-sm font-semibold text-text-primary">{{ $device->name }}</h3>
-                <p class="text-xs text-text-muted">{{ $device->location_label }}</p>
+                <h3 class="truncate text-base font-semibold text-text-primary">{{ $device->name }}</h3>
+                <p class="mt-0.5 truncate text-xs text-text-muted">{{ $device->location_label }}</p>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                 <x-ui.badge :tone="$online ? 'ok' : 'danger'">
                     {{ $online ? 'Online' : 'Offline' }}
                 </x-ui.badge>
@@ -34,9 +41,38 @@
             </div>
         </div>
 
-        <dl class="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs">
+        <!-- Live Telemetry Strip / Offline State -->
+        @if ($online && $latest)
+            <div class="grid grid-cols-3 divide-x divide-border rounded-[var(--radius-md)] border border-border bg-surface-elevated/60">
+                <div class="px-3 py-2.5">
+                    <p class="text-[11px] font-medium text-text-muted">Temp</p>
+                    <p class="mt-0.5 text-sm font-semibold text-text-primary tabular-nums">
+                        {{ $temp !== null ? "{$temp} {$tempUnit}" : 'N/A' }}
+                    </p>
+                </div>
+                <div class="px-3 py-2.5">
+                    <p class="text-[11px] font-medium text-text-muted">Humidity</p>
+                    <p class="mt-0.5 text-sm font-semibold text-text-primary tabular-nums">
+                        {{ $hum !== null ? "{$hum}%" : 'N/A' }}
+                    </p>
+                </div>
+                <div class="px-3 py-2.5">
+                    <p class="text-[11px] font-medium text-text-muted">{{ $gasLabel }}</p>
+                    <p class="mt-0.5 text-sm font-semibold text-text-primary tabular-nums">
+                        {{ $gasValue }}
+                    </p>
+                </div>
+            </div>
+        @else
+            <div class="rounded-[var(--radius-md)] border border-border bg-surface-elevated/40 px-3 py-2.5 text-xs text-text-muted tabular-nums">
+                Last seen {{ $lastSeen ?? 'Never' }}
+            </div>
+        @endif
+
+        <!-- Device Details -->
+        <dl class="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2 border-t border-border pt-3 text-xs">
             <dt class="text-text-muted">Model</dt>
-            <dd class="text-right text-text-secondary">{{ $device->model }}</dd>
+            <dd class="truncate text-right text-text-secondary">{{ $device->model }}</dd>
 
             @if ($device->firmware_version)
                 <dt class="text-text-muted">Firmware</dt>
@@ -44,75 +80,51 @@
             @endif
 
             <dt class="text-text-muted">Retrieval interval</dt>
-            <dd class="text-right font-mono text-text-secondary tabular-nums">{{ $device->publish_interval }} s</dd>
+            <dd class="text-right font-mono text-text-secondary tabular-nums">{{ $device->publish_interval }}s</dd>
+
+            @if ($isAuthenticated)
+                <dt class="text-text-muted">Sync status</dt>
+                <dd class="text-right text-text-secondary">interval {{ $device->publish_interval }}s applied</dd>
+            @endif
+
+            @if ($isAuthenticated && $latestCommand)
+                <dt class="text-text-muted">Last command</dt>
+                <dd class="truncate text-right text-text-secondary">{{ $latestCommand->humanLabel() }}</dd>
+            @endif
         </dl>
     </div>
 
-    <div class="space-y-3 border-t border-border pt-3">
-        @if ($online && $latest)
-            <p class="text-xs text-text-secondary tabular-nums">
-                <span class="font-medium text-text-muted">Live:</span>
-                {{ $temp !== null ? "{$temp} {$tempUnit}" : 'N/A' }}
-                | {{ $hum !== null ? "{$hum}%" : 'N/A' }}
-                |
-                @if ($latest->gas_index !== null)
-                    Gas Index {{ $latest->gas_index }}
-                @elseif ($latest->gas_mv !== null)
-                    {{ (int) round($latest->gas_mv) }} mV
-                @else
-                    N/A
-                @endif
-            </p>
-        @else
-            <p class="text-xs text-text-muted tabular-nums">
-                Last seen {{ $lastSeen ?? 'Never' }}
-            </p>
-        @endif
+    @if ($isAuthenticated)
+        <div class="grid grid-cols-2 gap-2.5 border-t border-border pt-3">
+            <x-ui.button
+                variant="secondary"
+                size="sm"
+                @click="openSettings({{ $device->id }})"
+            >
+                <x-ui.icon name="sliders-horizontal" class="h-4 w-4" />
+                Settings
+            </x-ui.button>
 
-        @if ($isAuthenticated && $latestCommand)
-            <p class="text-xs text-text-muted">
-                Command: <span class="text-text-secondary">{{ $latestCommand->humanLabel() }}</span>
-            </p>
-        @endif
-
-        @if ($isAuthenticated)
-            <p class="text-xs text-text-muted">
-                Command: <span class="text-text-secondary">interval {{ $device->publish_interval }}s applied</span>
-            </p>
-        @endif
-
-        @if ($isAuthenticated)
-            <div class="grid grid-cols-2 gap-2">
+            @if ($online)
                 <x-ui.button
                     variant="secondary"
                     size="sm"
-                    @click="openSettings({{ $device->id }})"
+                    @click="openRestart({{ $device->id }}, {{ Js::from($device->name) }})"
                 >
-                    <x-ui.icon name="sliders-horizontal" class="h-4 w-4" />
-                    Settings
+                    <x-ui.icon name="rotate-ccw" class="h-4 w-4" />
+                    Restart
                 </x-ui.button>
-
-                @if ($online)
-                    <x-ui.button
-                        variant="secondary"
-                        size="sm"
-                        @click="openRestart({{ $device->id }}, {{ Js::from($device->name) }})"
-                    >
-                        <x-ui.icon name="rotate-ccw" class="h-4 w-4" />
-                        Restart
-                    </x-ui.button>
-                @else
-                    <x-ui.button
-                        variant="secondary"
-                        size="sm"
-                        disabled
-                        title="Device is offline and cannot fetch TalkBack commands"
-                    >
-                        <x-ui.icon name="rotate-ccw" class="h-4 w-4" />
-                        Restart (Offline)
-                    </x-ui.button>
-                @endif
-            </div>
-        @endif
-    </div>
+            @else
+                <x-ui.button
+                    variant="secondary"
+                    size="sm"
+                    disabled
+                    title="Device is offline and cannot fetch TalkBack commands"
+                >
+                    <x-ui.icon name="rotate-ccw" class="h-4 w-4" />
+                    Restart (Offline)
+                </x-ui.button>
+            @endif
+        </div>
+    @endif
 </x-ui.card>

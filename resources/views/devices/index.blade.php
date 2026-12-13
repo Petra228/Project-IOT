@@ -134,10 +134,7 @@
                             <x-ui.input id="add-location" name="location_label" label="Location Label" required />
                         </div>
 
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <x-ui.input id="add-model" name="model" label="Model" value="ESP32 + DHT11 + MQ-135" />
-                            <x-ui.input id="add-firmware" name="firmware_version" label="Firmware Version" />
-                        </div>
+                        <x-ui.input id="add-model" name="model" label="Model" value="ESP32 + DHT11 + MQ-135" />
 
                         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <x-ui.input id="add-channel" name="thingspeak_channel_id" label="ThingSpeak Channel ID" required />
@@ -170,125 +167,136 @@
             </dialog>
 
             <!-- Device Settings & Calibration Dialog -->
-            <dialog x-ref="settingsDialog" aria-labelledby="device-settings-title" @close="cancelBaselineCalibration()" class="w-[calc(100%-2rem)] max-w-lg">
+            <dialog x-ref="settingsDialog" aria-labelledby="device-settings-title" @close="cancelBaselineCalibration()" class="w-[calc(100%-2rem)] max-w-xl">
                 <div class="p-6" x-show="activeSettingsDevice">
                     <div class="flex items-start justify-between gap-4 border-b border-border pb-4">
-                        <h1 id="device-settings-title" class="text-lg font-semibold text-text-primary">
-                            Device Settings — <span x-text="activeSettingsDevice?.name"></span>
-                        </h1>
-                        <button type="button" @click="$refs.settingsDialog.close()" aria-label="Close dialog" class="flex h-9 w-9 items-center justify-center rounded-[var(--radius-md)] text-text-muted hover:bg-surface-muted hover:text-text-primary">
+                        <div class="min-w-0">
+                            <p class="text-xs font-medium text-text-muted">Device Settings</p>
+                            <h1 id="device-settings-title" class="mt-0.5 truncate text-lg font-semibold text-text-primary" x-text="activeSettingsDevice?.name"></h1>
+                        </div>
+                        <button type="button" @click="$refs.settingsDialog.close()" aria-label="Close dialog" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-text-muted hover:bg-surface-muted hover:text-text-primary">
                             <x-ui.icon name="x" class="h-4 w-4" />
                         </button>
                     </div>
 
-                    <form method="POST" :action="`/devices/${activeSettingsDevice?.id}`" class="mt-4 space-y-4">
+                    <form method="POST" :action="`/devices/${activeSettingsDevice?.id}`" class="mt-5 space-y-5">
                         @csrf
                         @method('PUT')
 
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div>
-                                <label for="edit-name" class="mb-1.5 block text-sm font-medium text-text-secondary">Device Name</label>
-                                <input id="edit-name" name="name" type="text" x-model="activeSettingsDevice.name" required class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
-                            </div>
-                            <div>
-                                <label for="edit-location" class="mb-1.5 block text-sm font-medium text-text-secondary">Location Label</label>
-                                <input id="edit-location" name="location_label" type="text" x-model="activeSettingsDevice.location_label" required class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
-                            </div>
-                        </div>
+                        <!-- General -->
+                        <div class="space-y-3">
+                            <p class="text-[11px] font-semibold uppercase tracking-wider text-text-muted">General</p>
 
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div>
-                                <label for="edit-model" class="mb-1.5 block text-sm font-medium text-text-secondary">Model</label>
-                                <input id="edit-model" name="model" type="text" x-model="activeSettingsDevice.model" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
-                            </div>
-                            <div>
-                                <label for="edit-firmware" class="mb-1.5 block text-sm font-medium text-text-secondary">Firmware Version</label>
-                                <input id="edit-firmware" name="firmware_version" type="text" x-model="activeSettingsDevice.firmware_version" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div>
-                                <label for="edit-channel" class="mb-1.5 block text-sm font-medium text-text-secondary">ThingSpeak Channel ID</label>
-                                <input id="edit-channel" name="thingspeak_channel_id" type="text" x-model="activeSettingsDevice.thingspeak_channel_id" required class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
-                            </div>
-                            <div>
-                                <div class="mb-1.5 flex items-center justify-between">
-                                    <label for="edit-ts-key" class="text-sm font-medium text-text-secondary">ThingSpeak Read Key</label>
-                                    <span x-show="activeSettingsDevice?.thingspeak_key_configured" class="text-xs font-medium text-status-ok">Configured</span>
+                            <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                <div>
+                                    <label for="edit-name" class="mb-1.5 block text-xs font-medium text-text-secondary">Device Name</label>
+                                    <input id="edit-name" name="name" type="text" x-model="activeSettingsDevice.name" required class="min-h-10 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
                                 </div>
-                                <input id="edit-ts-key" name="thingspeak_read_api_key" type="password" autocomplete="off" placeholder="Leave blank to keep existing" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary placeholder:text-text-disabled focus:border-accent">
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div>
-                                <label for="edit-tb-id" class="mb-1.5 block text-sm font-medium text-text-secondary">TalkBack App ID</label>
-                                <input id="edit-tb-id" name="talkback_app_id" type="text" x-model="activeSettingsDevice.talkback_app_id" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
-                            </div>
-                            <div>
-                                <div class="mb-1.5 flex items-center justify-between">
-                                    <label for="edit-tb-key" class="text-sm font-medium text-text-secondary">TalkBack API Key</label>
-                                    <span x-show="activeSettingsDevice?.talkback_key_configured" class="text-xs font-medium text-status-ok">Configured</span>
+                                <div>
+                                    <label for="edit-location" class="mb-1.5 block text-xs font-medium text-text-secondary">Location Label</label>
+                                    <input id="edit-location" name="location_label" type="text" x-model="activeSettingsDevice.location_label" required class="min-h-10 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
                                 </div>
-                                <input id="edit-tb-key" name="talkback_api_key" type="password" autocomplete="off" placeholder="Leave blank to keep existing" class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary placeholder:text-text-disabled focus:border-accent">
+                            </div>
+
+                            <div>
+                                <label for="edit-model" class="mb-1.5 block text-xs font-medium text-text-secondary">Model</label>
+                                <input id="edit-model" name="model" type="text" x-model="activeSettingsDevice.model" class="min-h-10 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary focus:border-accent">
                             </div>
                         </div>
 
-                        <div>
-                            <label for="edit-interval" class="mb-1.5 block text-sm font-medium text-text-secondary">ThingSpeak Retrieval Interval (seconds)</label>
-                            <div class="mb-2 flex flex-wrap gap-2">
-                                @foreach ([30, 60, 300] as $preset)
-                                    <button
-                                        type="button"
-                                        @click="setIntervalPreset({{ $preset }})"
-                                        :class="Number(activeSettingsDevice?.publish_interval) === {{ $preset }} ? 'bg-accent-fill text-on-accent-fill border-transparent' : 'bg-surface-muted text-text-secondary border-border-strong'"
-                                        class="min-h-9 rounded-[var(--radius-sm)] border px-3 text-xs font-medium"
-                                    >
-                                        {{ $preset }} s
-                                    </button>
-                                @endforeach
-                            </div>
-                            <input id="edit-interval" name="publish_interval" type="number" min="20" max="3600" x-model="activeSettingsDevice.publish_interval" required class="min-h-11 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary tabular-nums focus:border-accent">
-                            <p class="mt-1 text-xs text-text-muted">Controls how often the website retrieves this device's data from ThingSpeak.</p>
-                        </div>
+                        <!-- Connection -->
+                        <div class="space-y-3 border-t border-border pt-4">
+                            <p class="text-[11px] font-semibold uppercase tracking-wider text-text-muted">ThingSpeak &amp; TalkBack</p>
 
-                        <div class="rounded-[var(--radius-md)] border border-border bg-surface-muted p-4">
-                            <div class="flex flex-wrap items-center justify-between gap-3">
-                                <div class="flex-1">
-                                    <h2 class="text-sm font-semibold text-text-primary">Automatic MQ-135 Calibration</h2>
-                                    <p class="mt-1 text-xs text-text-muted">
-                                        Place the device outdoors in clean air. It must report Good air quality continuously for 15 minutes.
-                                        Keep this settings window open while readings are collected.
-                                    </p>
+                            <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                <div>
+                                    <label for="edit-channel" class="mb-1.5 block text-xs font-medium text-text-secondary">ThingSpeak Channel ID</label>
+                                    <input id="edit-channel" name="thingspeak_channel_id" type="text" x-model="activeSettingsDevice.thingspeak_channel_id" required class="min-h-10 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 font-mono text-sm text-text-primary tabular-nums focus:border-accent">
                                 </div>
-                                <x-ui.button type="button" variant="outline-accent" size="sm" @click="startBaselineCalibration()" ::disabled="calibrating">
-                                    <span x-text="calibrating ? 'Calibrating...' : 'Start Calibration'"></span>
-                                </x-ui.button>
+                                <div>
+                                    <div class="mb-1.5 flex items-center justify-between gap-2">
+                                        <label for="edit-ts-key" class="text-xs font-medium text-text-secondary">ThingSpeak Read Key</label>
+                                        <span x-show="activeSettingsDevice?.thingspeak_key_configured" class="inline-flex items-center gap-1 rounded-full bg-accent-subtle px-2 py-0.5 text-[11px] font-medium text-status-ok">Configured</span>
+                                    </div>
+                                    <input id="edit-ts-key" name="thingspeak_read_api_key" type="password" autocomplete="off" placeholder="Leave blank to keep existing" class="min-h-10 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary placeholder:text-text-disabled focus:border-accent">
+                                </div>
                             </div>
-                            <div x-show="calibrating" x-cloak class="mt-3 flex items-center justify-between gap-3 text-xs text-text-secondary">
-                                <span>Time remaining: <span class="font-mono font-semibold tabular-nums" x-text="calibrationCountdown()"></span></span>
-                                <span>Good readings: <span class="font-mono font-semibold tabular-nums" x-text="calibrationSampleCount"></span></span>
-                                <button type="button" class="font-medium text-status-danger hover:underline" @click="cancelBaselineCalibration()">Cancel</button>
+
+                            <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                <div>
+                                    <label for="edit-tb-id" class="mb-1.5 block text-xs font-medium text-text-secondary">TalkBack App ID</label>
+                                    <input id="edit-tb-id" name="talkback_app_id" type="text" x-model="activeSettingsDevice.talkback_app_id" class="min-h-10 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 font-mono text-sm text-text-primary tabular-nums focus:border-accent">
+                                </div>
+                                <div>
+                                    <div class="mb-1.5 flex items-center justify-between gap-2">
+                                        <label for="edit-tb-key" class="text-xs font-medium text-text-secondary">TalkBack API Key</label>
+                                        <span x-show="activeSettingsDevice?.talkback_key_configured" class="inline-flex items-center gap-1 rounded-full bg-accent-subtle px-2 py-0.5 text-[11px] font-medium text-status-ok">Configured</span>
+                                    </div>
+                                    <input id="edit-tb-key" name="talkback_api_key" type="password" autocomplete="off" placeholder="Leave blank to keep existing" class="min-h-10 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted px-3 text-sm text-text-primary placeholder:text-text-disabled focus:border-accent">
+                                </div>
                             </div>
-                            <p
-                                x-show="calibrationFeedback"
-                                x-text="calibrationFeedback?.message"
-                                :class="calibrationFeedback?.ok ? 'text-status-ok' : 'text-status-warn'"
-                                class="mt-2 text-xs font-medium"
-                                role="status"
-                            ></p>
                         </div>
 
-                        <div class="flex items-center justify-between gap-3 border-t border-border pt-4">
-                            <x-ui.button type="button" variant="danger-outline" @click="openDeleteConfirm()">
+                        <!-- Polling & Calibration -->
+                        <div class="space-y-4 border-t border-border pt-4">
+                            <div>
+                                <label for="edit-interval" class="mb-1.5 block text-xs font-medium text-text-secondary">ThingSpeak Retrieval Interval</label>
+                                <div class="flex flex-wrap items-center gap-2.5">
+                                    <div class="relative w-32">
+                                        <input id="edit-interval" name="publish_interval" type="number" min="20" max="3600" x-model="activeSettingsDevice.publish_interval" required class="min-h-10 w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface-muted pl-3 pr-9 text-sm text-text-primary tabular-nums focus:border-accent">
+                                        <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-text-muted">sec</span>
+                                    </div>
+                                    <div class="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border-strong bg-surface p-1" role="group" aria-label="Interval presets">
+                                        @foreach ([30, 60, 300] as $preset)
+                                            <button
+                                                type="button"
+                                                @click="setIntervalPreset({{ $preset }})"
+                                                :class="Number(activeSettingsDevice?.publish_interval) === {{ $preset }} ? 'bg-accent-fill text-on-accent-fill' : 'text-text-secondary hover:bg-surface-elevated hover:text-text-primary'"
+                                                class="min-h-8 rounded-[4px] px-3 text-xs font-medium tabular-nums transition-colors duration-150"
+                                            >
+                                                {{ $preset }}s
+                                            </button>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="rounded-[var(--radius-md)] border border-border bg-surface/60 p-4">
+                                <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                                    <div class="min-w-0 flex-1">
+                                        <h2 class="text-sm font-semibold text-text-primary">Automatic MQ-135 Calibration</h2>
+                                        <p class="mt-1 text-xs leading-relaxed text-text-muted">
+                                            Place the device outdoors in clean air for 15 continuous minutes of Good readings. Keep this window open while collecting samples.
+                                        </p>
+                                    </div>
+                                    <x-ui.button type="button" variant="outline-accent" size="sm" class="shrink-0" @click="startBaselineCalibration()" ::disabled="calibrating">
+                                        <span x-text="calibrating ? 'Calibrating...' : 'Start Calibration'"></span>
+                                    </x-ui.button>
+                                </div>
+                                <div x-show="calibrating" x-cloak class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 text-xs text-text-secondary">
+                                    <span>Time remaining: <span class="font-mono font-semibold text-text-primary tabular-nums" x-text="calibrationCountdown()"></span></span>
+                                    <span>Good readings: <span class="font-mono font-semibold text-text-primary tabular-nums" x-text="calibrationSampleCount"></span></span>
+                                    <button type="button" class="font-medium text-status-danger hover:underline" @click="cancelBaselineCalibration()">Cancel</button>
+                                </div>
+                                <p
+                                    x-show="calibrationFeedback"
+                                    x-text="calibrationFeedback?.message"
+                                    :class="calibrationFeedback?.ok ? 'text-status-ok' : 'text-status-warn'"
+                                    class="mt-2.5 text-xs font-medium"
+                                    role="status"
+                                ></p>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                            <x-ui.button type="button" variant="danger-outline" size="sm" @click="openDeleteConfirm()">
                                 <x-ui.icon name="trash-2" class="h-4 w-4" />
                                 Delete device
                             </x-ui.button>
 
                             <div class="flex items-center gap-2">
-                                <x-ui.button type="button" variant="secondary" @click="$refs.settingsDialog.close()">Cancel</x-ui.button>
-                                <x-ui.button type="submit" variant="primary">Save Settings</x-ui.button>
+                                <x-ui.button type="button" variant="secondary" size="sm" @click="$refs.settingsDialog.close()">Cancel</x-ui.button>
+                                <x-ui.button type="submit" variant="primary" size="sm">Save Settings</x-ui.button>
                             </div>
                         </div>
                     </form>

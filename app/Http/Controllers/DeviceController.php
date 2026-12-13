@@ -149,11 +149,14 @@ class DeviceController extends Controller
             'name' => $validated['name'],
             'location_label' => $validated['location_label'],
             'model' => ($validated['model'] ?? null) ?: 'ESP32 + DHT11 + MQ-135',
-            'firmware_version' => ($validated['firmware_version'] ?? null) ?: null,
             'thingspeak_channel_id' => $validated['thingspeak_channel_id'],
             'talkback_app_id' => ($validated['talkback_app_id'] ?? null) ?: null,
             'publish_interval' => $nextInterval,
         ];
+
+        if (array_key_exists('firmware_version', $validated)) {
+            $attributes['firmware_version'] = ($validated['firmware_version'] ?? null) ?: null;
+        }
 
         if (! empty($validated['thingspeak_read_api_key'])) {
             $attributes['thingspeak_read_api_key'] = $validated['thingspeak_read_api_key'];
